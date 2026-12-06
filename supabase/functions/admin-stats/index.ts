@@ -93,6 +93,24 @@ async function paged(builder: any, pageSize = 1000, maxRows = 60000): Promise<{ 
   return { data: out, error: null };
 }
 
+// Latest guest_name per visitor. Queried in chunks: thousands of ids in a single
+// .in() filter overflow the URL and PostgREST answers 520 (names went missing).
+async function guestNames(sb: any, ids: string[]): Promise<Record<string, string>> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+  const out: Record<string, string> = {};
+  for (let i = 0; i < chunks.length; i += 6) {
+    const res = await Promise.all(chunks.slice(i, i + 6).map((c) =>
+      sb.from('guest_presence').select('visitor_id, guest_name, last_active')
+        .in('visitor_id', c).not('guest_name', 'is', null)
+        .order('last_active', { ascending: false })));
+    for (const { data } of res as any[]) {
+      for (const g of data || []) if (g.guest_name && !out[g.visitor_id]) out[g.visitor_id] = g.guest_name;
+    }
+  }
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
 
@@ -1228,17 +1246,60 @@ Deno.serve(async (req) => {
     // confianza 0-99, y devuelve hasta 3 candidatos por invitado. Nunca se
     // aplica solo — es insumo para que el admin decida con el botón
     // "Vincular" (acción link_guest más arriba en este archivo).
+    // CPU budget: Edge Functions are killed after ~2s of CPU, and this runs
+    // guests x accounts. Keep one reusable DP row, skip pairs whose length gap
+    // already rules out a match, and compare each distinct guest name once.
+    let dpRow = new Int32Array(64);
     function levenshtein(a: string, b: string): number {
       const m = a.length, n = b.length;
-      const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-      for (let i = 0; i <= m; i++) dp[i][0] = i;
-      for (let j = 0; j <= n; j++) dp[0][j] = j;
+      if (dpRow.length <= n) dpRow = new Int32Array(n + 1);
+      for (let j = 0; j <= n; j++) dpRow[j] = j;
       for (let i = 1; i <= m; i++) {
+        let diag = dpRow[0];
+        dpRow[0] = i;
+        const ca = a.charCodeAt(i - 1);
         for (let j = 1; j <= n; j++) {
-          dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] : 1 + Math.min(dp[i - 1][j - 1], dp[i - 1][j], dp[i][j - 1]);
+          const up = dpRow[j];
+          let best = diag;
+          if (ca !== b.charCodeAt(j - 1)) {
+            if (up < best) best = up;
+            if (dpRow[j - 1] < best) best = dpRow[j - 1];
+            best += 1;
+          }
+          dpRow[j] = best;
+          diag = up;
         }
       }
-      return dp[m][n];
+      return dpRow[n];
+    }
+    const lowerNames = (allProfiles as any[])
+      .map((p) => ({ username: p.username as string, un: (p.username || '').toLowerCase() as string }))
+      .filter((p) => p.un);
+    type NameMatch = { username: string; confidence: number; reason: string };
+    const nameMatchCache = new Map<string, NameMatch[]>();
+    function nameMatches(gn: string): NameMatch[] {
+      let out = nameMatchCache.get(gn);
+      if (out) return out;
+      out = [];
+      for (const { username, un } of lowerNames) {
+        if (un === gn) { out.push({ username, confidence: 65, reason: 'Nombre idéntico' }); continue; }
+        const maxLen = Math.max(gn.length, un.length);
+        // distance >= length gap, so similarity can't reach 0.7
+        if (1 - Math.abs(gn.length - un.length) / maxLen < 0.7) continue;
+        const sim = 1 - levenshtein(gn, un) / maxLen;
+        if (sim >= 0.7) out.push({ username, confidence: Math.round(sim * 40), reason: `Nombre parecido (${Math.round(sim * 100)}%)` });
+      }
+      nameMatchCache.set(gn, out);
+      return out;
+    }
+    // Low-activity accounts grouped by country, with the signup date parsed once.
+    const newAccountsByCountry = new Map<string, { username: string; createdMs: number }[]>();
+    for (const p of allProfiles as any[]) {
+      const cc = p.country_code || countryByUser[p.id];
+      if (!cc || (p.play_count || 0) > 2) continue;
+      let list = newAccountsByCountry.get(cc);
+      if (!list) newAccountsByCountry.set(cc, list = []);
+      list.push({ username: p.username, createdMs: new Date(p.created_at).getTime() });
     }
     // visitor_id -> user_id más frecuente con el que apareció ese mismo
     // visitor_id en algún evento YA logueado (el visitor_id no cambia al
@@ -1274,28 +1335,16 @@ Deno.serve(async (req) => {
       }
       if (g.guest_name) {
         const gn = g.guest_name.trim().toLowerCase();
-        if (gn) {
-          for (const p of allProfiles as any[]) {
-            const un = (p.username || '').toLowerCase();
-            if (!un) continue;
-            if (un === gn) { add(p.username, 65, 'Nombre idéntico'); continue; }
-            const dist = levenshtein(gn, un);
-            const maxLen = Math.max(gn.length, un.length) || 1;
-            const sim = 1 - dist / maxLen;
-            if (sim >= 0.7) add(p.username, Math.round(sim * 40), `Nombre parecido (${Math.round(sim * 100)}%)`);
-          }
-        }
+        if (gn) for (const m of nameMatches(gn)) add(m.username, m.confidence, m.reason);
       }
       if (g.country_code) {
         const lastSeenMs = new Date(g.last_seen).getTime();
-        for (const p of allProfiles as any[]) {
-          const pCountry = p.country_code || countryByUser[p.id];
-          if (pCountry !== g.country_code) continue;
-          const gapMs = new Date(p.created_at).getTime() - lastSeenMs;
+        for (const p of newAccountsByCountry.get(g.country_code) || []) {
+          const gapMs = p.createdMs - lastSeenMs;
           // Se registró poco DESPUÉS de la última vez que este invitado
           // jugó, y todavía casi no jugó con la cuenta — compatible con
           // "este invitado se registró y siguió jugando ya logueado".
-          if (gapMs >= 0 && gapMs <= 6 * 3600000 && (p.play_count || 0) <= 2) {
+          if (gapMs >= 0 && gapMs <= 6 * 3600000) {
             add(p.username, 30, 'Se creó una cuenta poco después, mismo país');
           }
         }
@@ -1522,12 +1571,7 @@ Deno.serve(async (req) => {
     const dbRows = (dbData || []) as any[];
     // guests (no account yet): show their name from guest_presence, keyed by visitor id
     const dbGuestIds = [...new Set(dbRows.filter((r) => !r.user_id && r.visitor_id).map((r) => r.visitor_id as string))];
-    const dbGuestNames: Record<string, string> = {};
-    if (dbGuestIds.length) {
-      const { data: gn } = await sb.from('guest_presence').select('visitor_id, guest_name, last_active')
-        .in('visitor_id', dbGuestIds).order('last_active', { ascending: false });
-      for (const g of (gn || []) as any[]) if (g.guest_name && !dbGuestNames[g.visitor_id]) dbGuestNames[g.visitor_id] = g.guest_name;
-    }
+    const dbGuestNames = await guestNames(sb, dbGuestIds);
     const todayUTC = new Date().toISOString().slice(0, 10);
     const yestUTC = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
     const dbByUser: Record<string, any[]> = {};

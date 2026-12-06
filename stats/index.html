@@ -1624,6 +1624,11 @@ const CHANGELOG = [
   ['4.0.12','2026-11-22',110,['Las opciones de idioma (English / Español) del menú ahora se ven más grandes en celular.']],
   ['4.0.13','2026-11-27',111,['Panel de estadísticas: en "Categoría CG" hay un botón para reiniciar las métricas desde ese instante (sin borrar datos y con opción de deshacer), y la retención D1, D7 y D30 se muestra con decimales.']],
   ['4.0.14','2026-11-27',112,['Panel de estadísticas, "Categoría CG": Gameplay Conversion ahora es la parte de visitas que llegan a 1 minuto de juego, y el tiempo de juego medio se mide de verdad, sin contar el tiempo en otra pestaña o ventana.']],
+  ['4.0.15','2026-12-05',113,[
+    'El panel de estadísticas vuelve a cargar: se optimizó el cálculo que superaba el límite del servidor.',
+    'El panel ya no acumula actualizaciones mientras una anterior sigue en curso.',
+    'Los nombres de invitados del bono diario vuelven a aparecer.',
+  ]],
 ];
 function renderChangelog(){
   const el = $('changelog-list');
@@ -1930,17 +1935,27 @@ function renderCategory(j){
 }
 setInterval(()=>{ if(creds && !document.hidden && currentPage==='crecimiento' && activeSub()==='categoria') loadCategory(); }, 15000);
 
+// Range of the request in flight: the 15s poll must not stack requests on top
+// of a slow one (they share the Edge Function's CPU budget and all fail).
+let _refreshing = null;
 async function refresh(){
   if(!creds) return;
+  const range = currentRange;
+  if(_refreshing === range) return;
   // La pestaña de mensajes tiene su propia carga; refrescarla en cada tick
   // para que el estado "leído" se actualice sin recargar la página.
   if(activeSub()==='mensajes') loadMessages();
   if(activeSub()==='opiniones') loadFeedback();
   if(activeSub()==='social') loadAccFriends();
-  try { render(await callStats(creds.user, creds.pass, currentRange)); }
+  _refreshing = range;
+  try {
+    const data = await callStats(creds.user, creds.pass, range);
+    if(range === currentRange) render(data); // drop answers for a range no longer selected
+  }
   catch(e){
     if(/incorrect|unauthor/i.test(e.message)){ $('logout-btn').click(); }
   }
+  finally { if(_refreshing === range) _refreshing = null; }
 }
 
 // ── Render ────────────────────────────────────────────────────────────────────
