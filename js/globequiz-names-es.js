@@ -285,6 +285,7 @@ window.GQ_ABBREVIATIONS = {
   'burma': 'Myanmar',
   'birmania': 'Myanmar',
   'swaziland': 'eSwatini',
+  'suazilandia': 'eSwatini',
   'north macedonia': 'North Macedonia',
   'macedonia': 'North Macedonia',
   'micronesia federated states': 'Micronesia',
