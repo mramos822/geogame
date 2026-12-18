@@ -2091,6 +2091,7 @@ window.refreshVsSpectatorBadge = function (n) {
   let _gqvrToastFadeT = null, _gqvrToastHideT = null;
   let _gqvrPendingGoSeed = null;  // guest got the seed before its own confirm resolved
   let _gqvrRelaunching = false;
+  let _gqvrLastGoSeed = null;     // last seed this guest relaunched with (dedupes host resends)
   let _gqvrLastOutcome = null;    // 'win'|'lose' of the round just shown (for the transition's +1)
   // Rounds won across the current rematch chain (reset in _teardownVsOpponent).
   let _gqvrMyWins = 0, _gqvrOppWins = 0;
@@ -2144,6 +2145,12 @@ window.refreshVsSpectatorBadge = function (n) {
     document.getElementById('gqvr-btns')?.setAttribute('hidden', '');
     const loading = document.getElementById('gqvr-loading');
     if (loading) loading.hidden = false;
+    // Diagnostic: the rematch was accepted but this client never got to relaunch.
+    setTimeout(() => {
+      if (_gqvrConfirmed && !_gqvrRelaunching && !_gqReadyMe) {
+        try { window.Analytics?.logVersusFunnel?.('diag:rematch_stuck:host=' + (window.VS && window.VS.isHost && window.VS.isHost() ? 1 : 0) + ',seed=' + (_gqvrPendingGoSeed != null ? 1 : 0), _vsCurrentMode); } catch (e) {}
+      }
+    }, 12000);
     // Give the check its moment, then relaunch. The HOST picks the new seed
     // and publishes it; the guest waits for 'rematchgo' (or applies a seed
     // that already arrived).
@@ -2152,8 +2159,17 @@ window.refreshVsSpectatorBadge = function (n) {
       if (window.VS && window.VS.isHost && window.VS.isHost()) {
         const seed = (Math.random() * 2147483646 + 1) | 0;
         try { window.VS.reportRematchGo(seed); } catch (e) {}
+        // A single dropped 'rematchgo' left the guest on "loading" forever and
+        // the host timed out (GLB-02) 30s later, kicking both to the menu.
+        // Re-send until the guest's own 'ready' shows up (guest dedupes by seed).
+        let tries = 0;
+        const resend = setInterval(() => {
+          if (_gqReadyOpp || _gqSyncFailed || !_gqvrConfirmed || ++tries > 12) { clearInterval(resend); return; }
+          try { window.VS.reportRematchGo(seed); } catch (e) {}
+        }, 1500);
         _gqvrRelaunch(seed);
       } else if (_gqvrPendingGoSeed != null) {
+        _gqvrLastGoSeed = _gqvrPendingGoSeed;
         _gqvrRelaunch(_gqvrPendingGoSeed);
       }
       // else: guest waits for _gqvrOnRematchGo.
@@ -2163,7 +2179,9 @@ window.refreshVsSpectatorBadge = function (n) {
   // Host published the new round's seed (guest side, mostly).
   function _gqvrOnRematchGo(payload) {
     if (!payload || typeof payload.seed !== 'number') return;
+    if (payload.seed === _gqvrLastGoSeed) return; // duplicate from the host's resend
     if (!_gqvrConfirmed) { _gqvrPendingGoSeed = payload.seed; return; }
+    _gqvrLastGoSeed = payload.seed;
     _gqvrRelaunch(payload.seed);
   }
 
@@ -2659,6 +2677,17 @@ window.refreshVsSpectatorBadge = function (n) {
   function _handleGqSyncFailed(fromOpponent, reason) {
     if (_gqSyncFailed || _resultShown) return;
     _gqSyncFailed = true;
+    // Diagnostic trail (queryable in analytics_events, type 'versus_funnel',
+    // session_type 'diag:...'): why the duel closed and what state each side
+    // was in. Added after a silent rematch kick to the menu.
+    try {
+      const st = [
+        'me=' + (_gqReadyMe ? 1 : 0), 'opp=' + (_gqReadyOpp ? 1 : 0),
+        'host=' + (window.VS && window.VS.isHost && window.VS.isHost() ? 1 : 0),
+        'rematch=' + (_gqvrConfirmed ? 1 : 0), 'fromOpp=' + (fromOpponent ? 1 : 0),
+      ].join(',');
+      window.Analytics?.logVersusFunnel?.('diag:syncfail:' + ((reason && reason.code) || 'GLB-00') + ':' + st, _vsCurrentMode);
+    } catch (e) {}
     _gqReadyReset();
     if (!fromOpponent && window.VS) {
       if (typeof window.VS.reportGqAbort === 'function') window.VS.reportGqAbort();
@@ -3491,6 +3520,7 @@ window.refreshVsSpectatorBadge = function (n) {
   // _vsLaunching/_vsActive stuck true forever, with no error message,
   // blocking any new duel until manually reloading the page.
   window.VS.onSubscribeError((status) => {
+    try { window.Analytics?.logVersusFunnel?.('diag:subscribe:' + status + ':active=' + (window._vsActive ? 1 : 0), _vsCurrentMode); } catch (e) {}
     if (typeof window.showVersusToast === 'function') {
       const timedOut = status === 'TIMED_OUT';
       window.showVersusToast(

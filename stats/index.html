@@ -1629,6 +1629,11 @@ const CHANGELOG = [
     'El panel ya no acumula actualizaciones mientras una anterior sigue en curso.',
     'Los nombres de invitados del bono diario vuelven a aparecer.',
   ]],
+  ['4.0.16','2026-12-18',114,[
+    'GloboReto 1v1: la revancha ya no depende de un único mensaje de red; se reenvía hasta que el rival responde, para evitar que ambos jugadores sean enviados al menú tras "Jugar de nuevo".',
+    'Los cierres inesperados de un duelo ahora dejan un registro de diagnóstico.',
+    'Corregido un error 403 intermitente al registrar la presencia de jugadores con sesión.',
+  ]],
 ];
 function renderChangelog(){
   const el = $('changelog-list');
