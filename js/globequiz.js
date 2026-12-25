@@ -2345,7 +2345,7 @@
     const myAvatar = localStorage.getItem('profilePhoto') || 'images/profilepic/ppdefault.png';
     bar.innerHTML = '<div class="lb-entry lb-player" id="gq-lb-player">'
       + '<span class="lb-rank rank-other"></span>'
-      + '<div class="lb-avatar"><img class="lb-avatar-img" id="gq-lb-player-avatar" src="' + myAvatar + '" alt=""></div>'
+      + '<div class="lb-avatar"><img class="lb-avatar-img" id="gq-lb-player-avatar" src="' + escHtml(myAvatar) + '" alt=""></div>'
       + '<span class="lb-name" id="gq-lb-player-name">' + myName + '</span>'
       + '<span class="lb-score" id="gq-lb-player-time">0:00</span>'
       + '</div>';
@@ -3404,8 +3404,8 @@
         : `<span class="gq-round-result-score">${Math.round(m.score || 0).toLocaleString()}</span>`;
       row.innerHTML =
         `<span class="gq-round-result-pos">${medals[i] || (i + 1)}</span>` +
-        `<div class="gq-round-result-avatar-wrap"><img class="gq-round-result-avatar" src="${m.avatar}" draggable="false" oncontextmenu="return false"></div>` +
-        `<span class="gq-round-result-name">${m.name}${m.id === myId ? ' (' + t('lobby.you') + ')' : ''}</span>` +
+        `<div class="gq-round-result-avatar-wrap"><img class="gq-round-result-avatar" src="${escHtml(m.avatar)}" draggable="false" oncontextmenu="return false"></div>` +
+        `<span class="gq-round-result-name">${escHtml(m.name)}${m.id === myId ? ' (' + t('lobby.you') + ')' : ''}</span>` +
         scoreHtml;
       window.CustomizeAssets?.applyFrame(row.querySelector('.gq-round-result-avatar-wrap'), m.frameCode || '0001');
       list.appendChild(row);
@@ -3947,8 +3947,8 @@
     playerEl.className = 'lb-entry lb-player';
     playerEl.id = 'gq-lb-player';
     playerEl.innerHTML = `<span class="lb-rank rank-other"></span>`
-      + `<div class="lb-avatar"><img class="lb-avatar-img" src="${localStorage.getItem('profilePhoto') || 'images/profilepic/ppdefault.png'}"></div>`
-      + `<span class="lb-name">${myName}</span>`
+      + `<div class="lb-avatar"><img class="lb-avatar-img" src="${escHtml(localStorage.getItem('profilePhoto') || 'images/profilepic/ppdefault.png')}"></div>`
+      + `<span class="lb-name">${escHtml(myName)}</span>`
       + `<span class="lb-score" id="gq-lb-player-score">0</span>`;
     playerEl.style.transition = 'none';
     playerEl.style.top = '-9999px';
@@ -3960,8 +3960,8 @@
       el.className = 'lb-entry';
       el.id = 'gq-lb-lob' + m.id;
       el.innerHTML = `<span class="lb-rank rank-other"></span>`
-        + `<div class="lb-avatar"><img class="lb-avatar-img" src="${m.avatar}"></div>`
-        + `<span class="lb-name">${m.name}</span>`
+        + `<div class="lb-avatar"><img class="lb-avatar-img" src="${escHtml(m.avatar)}"></div>`
+        + `<span class="lb-name">${escHtml(m.name)}</span>`
         + `<span class="lb-score">0</span>`;
       el.style.transition = 'none';
       el.style.top = '-9999px';
@@ -4332,8 +4332,8 @@
       seat.style.transform = `rotate(${i * seatDeg + angleOffset}deg) translateY(-22cqmin)`;
       if (ownerUid) {
         const identity = identityFor(ownerUid);
-        seat.innerHTML = `<img src="${identity.avatar}" alt="" draggable="false" oncontextmenu="return false">`
-          + `<span class="gq-roulette-seat-name">${identity.name}</span>`;
+        seat.innerHTML = `<img src="${escHtml(identity.avatar)}" alt="" draggable="false" oncontextmenu="return false">`
+          + `<span class="gq-roulette-seat-name">${escHtml(identity.name)}</span>`;
         if (ownerUid === starterUid) matching.push(i);
       } else {
         seat.innerHTML = `<span class="gq-roulette-seat-again">↻</span>`;
@@ -4627,8 +4627,8 @@
       // .gq-turn-order-item:not(.is-current) .gq-turn-order-label in
       // style.css.
       item.innerHTML = (isCurrent ? `<span class="gq-turn-order-label">${t('gq.turnOf')}</span>` : '')
-        + `<div class="gq-turn-order-avatar-wrap"><img class="gq-turn-order-avatar" src="${avatar}"></div>`
-        + `<span class="gq-turn-order-name">${name}</span>`;
+        + `<div class="gq-turn-order-avatar-wrap"><img class="gq-turn-order-avatar" src="${escHtml(avatar)}"></div>`
+        + `<span class="gq-turn-order-name">${escHtml(name)}</span>`;
       // appendChild on an EXISTING node moves it (doesn't clone/duplicate) —
       // this is what re-orders the whole column on every hand-off.
       wrap.appendChild(item);
@@ -5289,10 +5289,10 @@
       // anclado al borde IZQUIERDO de toda la carta (ver CSS), lejos de la
       // foto/nombre que quedan del lado derecho.
       el.innerHTML = `<div class="gq-turn-bg"></div>`
-        + `<span class="lb-name">${name}</span>`
+        + `<span class="lb-name">${escHtml(name)}</span>`
         + `<span class="lb-score">0</span>`
         + `<div class="lb-turn-row">`
-        + `<div class="gq-turn-avatar-wrap"><img class="lb-avatar-img" src="${avatar}"></div>`
+        + `<div class="gq-turn-avatar-wrap"><img class="lb-avatar-img" src="${escHtml(avatar)}"></div>`
         + `</div>`;
       window.CustomizeAssets?.applyCard(el, cardCode || '0001');
       return el;
@@ -5427,7 +5427,7 @@
       const el = document.createElement('div');
       el.className = 'lb-entry' + (isMe ? ' lb-player' : '');
       el.innerHTML = `<div class="gq-turn-bg"></div>`
-        + `<span class="lb-name">${names[i] || ('Jugador ' + (i + 1))}</span>`
+        + `<span class="lb-name">${escHtml(names[i] || ('Jugador ' + (i + 1)))}</span>`
         + `<span class="lb-score">0</span>`
         + `<div class="lb-turn-row">`
         + `<div class="gq-turn-avatar-wrap"><img class="lb-avatar-img" src="images/profilepic/ppdefault.png"></div>`
@@ -6714,8 +6714,8 @@
         row.className = 'gq-round-result-row';
         row.innerHTML =
           `<span class="gq-round-result-pos">${medals[i] || (i + 1)}</span>` +
-          `<div class="gq-round-result-avatar-wrap"><img class="gq-round-result-avatar" src="${m.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
-          `<span class="gq-round-result-name">${m.name || '?'}</span>` +
+          `<div class="gq-round-result-avatar-wrap"><img class="gq-round-result-avatar" src="${escHtml(m.avatar || 'images/profilepic/ppdefault.png')}" draggable="false" oncontextmenu="return false"></div>` +
+          `<span class="gq-round-result-name">${escHtml(m.name || '?')}</span>` +
           `<span class="gq-round-result-score">${Math.round(m.score || 0).toLocaleString()}</span>`;
         window.CustomizeAssets?.applyFrame(row.querySelector('.gq-round-result-avatar-wrap'), m.frameCode || '0001');
         list.appendChild(row);

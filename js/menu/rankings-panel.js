@@ -191,7 +191,7 @@
     const code = frameCode || '0001';
     const inset = (window.CUSTOMIZE_FRAME_INSET && window.CUSTOMIZE_FRAME_INSET[code]) || '-14.5%';
     return `<span class="loading-social-avatar-wrap cust-frame-wrap" style="--cust-frame:url('${CA.frameUrl(code)}');--cust-frame-inset:${inset}">` +
-      `<img class="loading-social-avatar" src="${avatarUrl}" onerror="this.src='images/profilepic/ppdefault.png'" alt="" draggable="false" oncontextmenu="return false">` +
+      `<img class="loading-social-avatar" src="${escHtml(avatarUrl)}" onerror="this.src='images/profilepic/ppdefault.png'" alt="" draggable="false" oncontextmenu="return false">` +
       `</span>`;
   }
   window._socialAvatarHtml = _socialAvatarHtml;
@@ -250,7 +250,7 @@
       el.innerHTML =
         `<span class="rankings-pos${medalCls}">#${r.rank}</span>` +
         _socialAvatarHtml(r.avatar, r.frameCode) +
-        `<div class="loading-social-info"><span class="loading-social-name">${r.name}</span></div>` +
+        `<div class="loading-social-info"><span class="loading-social-name">${escHtml(r.name)}</span></div>` +
         `<div class="loading-social-score">` +
           (flagUrl ? `<img class="loading-social-flag" src="${flagUrl}" alt="" draggable="false" oncontextmenu="return false">` : '') +
           (canDevSpectate ? `<img class="rankings-spectate-eye" src="images/spectate.png" alt="" draggable="false" oncontextmenu="return false" title="Ver partida (dev)">` : '') +

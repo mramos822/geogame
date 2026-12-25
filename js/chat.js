@@ -205,7 +205,7 @@ window.Chat = (() => {
       ? `<span class="loading-messages-preview">${_escapeHtml(censorProfanity(last.sender_id === uid ? _T('chat.you', 'Tú: ') + last.content : last.content))}</span>`
       : `<span class="loading-messages-preview loading-messages-preview-empty">${_T('chat.noPreview', 'Sin mensajes todavía')}</span>`;
     row.innerHTML =
-      `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${friend.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
+      `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${escHtml(friend.avatar || 'images/profilepic/ppdefault.png')}" draggable="false" oncontextmenu="return false"></div>` +
       `<div class="versus-friend-info">` +
         `<div class="loading-messages-topline">` +
           `<span class="versus-friend-name">${_escapeHtml(friend.name)}</span>` +

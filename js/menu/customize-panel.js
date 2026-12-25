@@ -194,7 +194,7 @@
       // width/height on that box gives an oval, not a circle. cqmin is relative
       // to the outer container (same for both dimensions), always a real square.
       return `<div class="customize-preview-avatar-wrap cust-frame-wrap" style="width:7.5cqmin;height:7.5cqmin;--cust-frame:url('${CA.frameUrl(code)}');--cust-frame-inset:${insetPct}%;--cust-frame-offset-y:${frameOffsetY}">`
-        + `<img src="${photo}">` + starsHtml + `</div>`;
+        + `<img src="${escHtml(photo)}">` + starsHtml + `</div>`;
     }
     if (cat === 'leaderboard') {
       // transform:scale (not width%) so the text shrinks proportionally with
@@ -203,8 +203,8 @@
       // frame is only for the large profile photo, not the leaderboard/card.
       return `<div class="customize-swatch-lb-scale">`
         + `<div class="lb-entry lb-player${window.CUSTOMIZE_CARD_LIGHT_TEXT?.has(code) ? ' card-light-text' : ''}" style="position:relative;top:auto;left:auto;width:12cqmin;transition:none;--cust-card:url('${CA.cardUrl(code)}')">`
-        + `<div class="lb-avatar"><img class="lb-avatar-img" src="${photo}"></div>`
-        + `<span class="lb-name">${name}</span><span class="lb-score">1234</span>`
+        + `<div class="lb-avatar"><img class="lb-avatar-img" src="${escHtml(photo)}"></div>`
+        + `<span class="lb-name">${escHtml(name)}</span><span class="lb-score">1234</span>`
         + `</div></div>`;
     }
     if (cat === 'cell') {
@@ -214,12 +214,12 @@
       // doesn't fit.
       return `<div style="width:90%;height:5.4cqmin;box-sizing:border-box;display:flex;align-items:center;gap:0.8cqmin;padding:0 1cqmin;border-radius:0.8cqmin;overflow:hidden;`
         + `background-image:url('${CA.cellUrl(code)}');background-size:100% 100%;background-repeat:no-repeat;">`
-        + `<img src="${photo}" style="width:4.2cqmin;height:4.2cqmin;border-radius:50%;object-fit:cover;border:0.3cqmin solid #8b6a00;flex:none;">`
+        + `<img src="${escHtml(photo)}" style="width:4.2cqmin;height:4.2cqmin;border-radius:50%;object-fit:cover;border:0.3cqmin solid #8b6a00;flex:none;">`
         + `<span style="font-family:'VAGRoundBold','Arial Black',sans-serif;font-size:1.6cqmin;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`
           + (window.CUSTOMIZE_CELL_LIGHT_TEXT?.has(code)
             ? `color:#fff;-webkit-text-stroke:0.4cqmin #4a3b00;paint-order:stroke fill;`
             : `color:#5a4400;`)
-          + `">${name}</span>`
+          + `">${escHtml(name)}</span>`
         + `</div>`;
     }
     return `<img src="${CA.panelUrl(code)}" style="width:100%;height:100%;object-fit:cover;">`;

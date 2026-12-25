@@ -3901,9 +3901,9 @@ window.GroupSpectate = (() => {
       row.className = 'gq-round-result-row';
       row.innerHTML =
         `<span class="gq-round-result-pos">${medals[i] || (i + 1)}</span>` +
-        `<div class="gq-round-result-avatar-wrap"><img class="gq-round-result-avatar" src="${m.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
-        `<span class="gq-round-result-name">${m.name || '?'}</span>` +
-        `<span class="gq-round-result-score">${m.wins}</span>`;
+        `<div class="gq-round-result-avatar-wrap"><img class="gq-round-result-avatar" src="${escHtml(m.avatar || 'images/profilepic/ppdefault.png')}" draggable="false" oncontextmenu="return false"></div>` +
+        `<span class="gq-round-result-name">${escHtml(m.name || '?')}</span>` +
+        `<span class="gq-round-result-score">${escHtml(m.wins)}</span>`;
       window.CustomizeAssets?.applyFrame(row.querySelector('.gq-round-result-avatar-wrap'), m.frameCode || '0001');
       list.appendChild(row);
     });
@@ -4024,8 +4024,8 @@ window.GroupSpectate = (() => {
     // it, so it rendered at its natural/intrinsic pixel size instead — the
     // reported "giant photos" on the (now working) GANA X panel.
     const rowsHtml = (m, i) => `<span class="lobby-result-pos">${medals[i] || (i + 1)}</span>`
-      + `<div class="lobby-result-avatar-wrap"><img class="lobby-result-avatar" src="${m.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>`
-      + `<span class="lobby-result-name">${m.name || '?'}</span>`
+      + `<div class="lobby-result-avatar-wrap"><img class="lobby-result-avatar" src="${escHtml(m.avatar || 'images/profilepic/ppdefault.png')}" draggable="false" oncontextmenu="return false"></div>`
+      + `<span class="lobby-result-name">${escHtml(m.name || '?')}</span>`
       + `<span class="lobby-result-score">${(m.score || 0).toLocaleString()}</span>`;
     if (isFinal) {
       const screen = document.getElementById('lobby-result-screen');

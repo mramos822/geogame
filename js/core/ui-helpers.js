@@ -8,6 +8,14 @@
 // Classic <script>s sharing one global scope, loaded in order in play/index.html.
 // ============================================================================
 
+// Escapes text for HTML (content AND quoted attributes). Every player-supplied
+// value (names, avatars, invite/room data) that goes into an innerHTML template
+// must pass through here: the browser-side username rules can be bypassed.
+window.escHtml = function (s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+};
+
 // Show/hide the gameover confirm (revealed after next mode's assets load).
 window.showGameoverConfirm = function () {
   const w = document.querySelector('.gameover-confirm-wrap');
