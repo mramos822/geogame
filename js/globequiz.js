@@ -48,7 +48,14 @@
   const activePointers = new Map();
   let pinchStartDist = 0, pinchStartZ = 0;
   let initialized = false;
+  // Separate from `initialized` (the 3D scene) on purpose: the scene is torn
+  // down and rebuilt between matches, and can also be built by the spectator,
+  // but the input/buttons are the same DOM elements for the whole session.
+  // Sharing one flag wired them again on every match (each confirm was sent
+  // 2, 3... times) and never at all after spectating first.
+  let controlsWired = false;
   let resizeObs = null;
+  let starResizeObs = null;
   let outlineGroup = null; // vector black outline of the marked countries (doesn't pixelate on zoom)
   let focusAnimId = null;
 
@@ -1196,7 +1203,8 @@
 
     fitStarfieldCanvas();
     if (window.ResizeObserver) {
-      new ResizeObserver(() => fitStarfieldCanvas()).observe(document.getElementById('globequiz-screen'));
+      starResizeObs = new ResizeObserver(() => fitStarfieldCanvas());
+      starResizeObs.observe(document.getElementById('globequiz-screen'));
     }
   }
   function fitStarfieldCanvas() {
@@ -5608,6 +5616,10 @@
     try { clearOutlines(); } catch (e) {}
     try { if (sphere) { sphere.geometry?.dispose(); sphere.material?.dispose(); } } catch (e) {}
     try { canvasTex?.dispose(); } catch (e) {}
+    // Rebuilt with the scene: without this each match left one more behind.
+    resizeObs?.disconnect(); starResizeObs?.disconnect();
+    resizeObs = starResizeObs = null;
+    nebulaMaterials.length = 0;
     try { starMaterial?.dispose(); starPoints?.geometry?.dispose(); } catch (e) {}
     try { starScene?.traverse(o => { o.geometry?.dispose?.(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.map?.dispose?.(); m.dispose?.(); }); } }); } catch (e) {}
     [renderer, starRenderer].forEach(r => {
@@ -5631,7 +5643,6 @@
   window.globequizReleaseGL = globequizReleaseGL;
 
   window.initGlobeQuiz = function () {
-    const wireOnce = !initialized;
     fillPlayerCard();
     // Marks is_playing so friends/groups see "Playing" (window._setPlaying
     // is the generic helper from js/core/campaign.js: it also turns on the
@@ -5674,7 +5685,8 @@
     // left with the input visible but no listeners: the player could type
     // and hit "confirm" and absolutely nothing happened, with no visible
     // error. Now input/confirm always work, even if the globe couldn't load.
-    if (wireOnce) {
+    if (!controlsWired) {
+      controlsWired = true;
       const btn2 = document.getElementById('gq-guess-btn');
       const input2 = document.getElementById('gq-guess-input');
       const playCheckSfx = () => { if (typeof sfxCheck !== 'undefined' && typeof sfxPlay === 'function') { sfxCheck.currentTime = 0; sfxPlay(sfxCheck); } };

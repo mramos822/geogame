@@ -1099,10 +1099,13 @@ if (state.sunburst) {
 
   for (let i = state.starParticles.length - 1; i >= 0; i--) {
     const s = state.starParticles[i];
+    // Speeds are in px per 60 Hz frame: scaled by the real elapsed time so the
+    // stars fly the same on any monitor (they went 2.4x faster at 144 Hz).
+    const frames = dt * 60;
     s.life += dt;
-    s.x    += s.vx;
-    s.y    += s.vy;
-    s.vy   += 0.06;
+    s.x    += s.vx * frames;
+    s.y    += s.vy * frames;
+    s.vy   += 0.06 * frames;
     s.opacity = Math.max(0, 1 - s.life / 0.8);
     if (s.opacity <= 0) { state.starParticles.splice(i, 1); continue; }
     const sScreen = worldToScreen(s.x, s.y);
