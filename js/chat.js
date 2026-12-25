@@ -95,10 +95,6 @@ window.Chat = (() => {
     }
     return new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
   }
-  function _escapeHtml(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
   // Same status rule as the 1v1 Challenge / Social panel (see
   // getStatusObj/socialStatusText in js/social/social-panel.js) — reused as-is
   // so "online"/"playing"/offline means the same everywhere, instead of
@@ -202,16 +198,16 @@ window.Chat = (() => {
     const statusTxt = _statusText(friend);
     const flagUrl = window.flagUrlForCountryCode?.(friend.country_code);
     const previewHtml = last
-      ? `<span class="loading-messages-preview">${_escapeHtml(censorProfanity(last.sender_id === uid ? _T('chat.you', 'Tú: ') + last.content : last.content))}</span>`
+      ? `<span class="loading-messages-preview">${escHtml(censorProfanity(last.sender_id === uid ? _T('chat.you', 'Tú: ') + last.content : last.content))}</span>`
       : `<span class="loading-messages-preview loading-messages-preview-empty">${_T('chat.noPreview', 'Sin mensajes todavía')}</span>`;
     row.innerHTML =
-      `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${friend.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
+      `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${escHtml(friend.avatar) || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
       `<div class="versus-friend-info">` +
         `<div class="loading-messages-topline">` +
-          `<span class="versus-friend-name">${_escapeHtml(friend.name)}</span>` +
+          `<span class="versus-friend-name">${escHtml(friend.name)}</span>` +
           (flagUrl ? `<img class="loading-messages-flag" src="${flagUrl}" alt="" draggable="false" oncontextmenu="return false">` : '') +
           `<span class="versus-friend-status${status.cls === 'playing' ? ' playing' : status.cls === 'offline' ? ' offline' : ''}">` +
-            `<span class="versus-friend-dot${status.cls === 'playing' ? ' playing' : status.cls === 'offline' ? ' offline' : ''}"></span>${_escapeHtml(statusTxt)}` +
+            `<span class="versus-friend-dot${status.cls === 'playing' ? ' playing' : status.cls === 'offline' ? ' offline' : ''}"></span>${escHtml(statusTxt)}` +
           `</span>` +
         `</div>` +
         previewHtml +
@@ -278,10 +274,10 @@ window.Chat = (() => {
       let sep = '';
       if (dayKey !== lastDayKey) {
         lastDayKey = dayKey;
-        sep = `<div class="chat-day-sep"><span>${_escapeHtml(_dayLabel(m.created_at))}</span></div>`;
+        sep = `<div class="chat-day-sep"><span>${escHtml(_dayLabel(m.created_at))}</span></div>`;
       }
       return sep + `<div class="chat-bubble-row ${mine ? 'mine' : 'theirs'}">` +
-        `<div class="${cls}">${_escapeHtml(censorProfanity(m.content))}<span class="chat-bubble-time">${_fmtTime(m.created_at)}</span></div>` +
+        `<div class="${cls}">${escHtml(censorProfanity(m.content))}<span class="chat-bubble-time">${_fmtTime(m.created_at)}</span></div>` +
       `</div>`;
     }).join('');
   }

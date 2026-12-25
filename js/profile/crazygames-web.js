@@ -105,9 +105,7 @@
     const lang = (typeof window.getLang === 'function' && window.getLang() === 'en') ? 'en' : 'es';
     return TEXT[lang][key] || TEXT.es[key] || '';
   }
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
+  const esc = (s) => window.escHtml(s);
   function click() { try { sfxCheck.currentTime = 0; sfxPlay(sfxCheck); } catch (e) {} }
 
   // Builds an .account-modal next to #account-modal (same container, so the

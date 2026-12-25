@@ -285,7 +285,7 @@ function renderSocialRequests(filter = '') {
     row.innerHTML =
       window._socialAvatarHtml(f.avatar, f.frameCode) +
       `<div class="loading-social-info">` +
-        `<span class="loading-social-name">${f.name}</span>` +
+        `<span class="loading-social-name">${escHtml(f.name)}</span>` +
         `<span class="loading-social-status">${t('social.sentYouRequest')}</span>` +
       `</div>` +
       `<div class="loading-social-req-actions">` +
@@ -408,7 +408,7 @@ function renderSocialFriends(filter = '') {
       window._socialAvatarHtml(f.avatar, f.frameCode) +
       `<div class="loading-social-info">` +
         `<div class="loading-social-name-row">` +
-          `<span class="loading-social-name">${fav ? '★ ' : ''}${f.name}</span>` +
+          `<span class="loading-social-name">${fav ? '★ ' : ''}${escHtml(f.name)}</span>` +
         `</div>` +
         `<span class="loading-social-status"><span class="dot ${st.cls}"></span>${socialStatusText(f)}</span>` +
       `</div>` +
@@ -436,7 +436,7 @@ function renderSocialFriends(filter = '') {
       row.innerHTML =
         window._socialAvatarHtml(b.avatar, b.frameCode) +
         `<div class="loading-social-info">` +
-          `<span class="loading-social-name">${b.name}</span>` +
+          `<span class="loading-social-name">${escHtml(b.name)}</span>` +
           `<span class="loading-social-status">${t('social.blockedStatus')}</span>` +
         `</div>` +
         `<div class="loading-social-score">` +
@@ -1057,7 +1057,7 @@ function renderBlockedList() {
     row.innerHTML =
       window._socialAvatarHtml(b.avatar, b.frameCode) +
       `<div class="loading-social-info">` +
-        `<span class="loading-social-name">${b.name}</span>` +
+        `<span class="loading-social-name">${escHtml(b.name)}</span>` +
         `<span class="loading-social-status">${t('social.blockedStatus')}</span>` +
       `</div>` +
       `<div class="loading-social-score">` +
@@ -1135,7 +1135,7 @@ function renderSentList() {
     row.innerHTML =
       window._socialAvatarHtml(s.avatar, s.frameCode) +
       `<div class="loading-social-info">` +
-        `<span class="loading-social-name">${s.name}</span>` +
+        `<span class="loading-social-name">${escHtml(s.name)}</span>` +
         `<span class="loading-social-status">${t('social.pendingStatus')}</span>` +
       `</div>` +
       `<div class="loading-social-score">` +

@@ -181,11 +181,13 @@ window.CUSTOMIZE_CELL_GREEN_VARIANTS = new Set(['0002']);
 
 window.CustomizeAssets = {
   _abs(path) { return new URL(path, document.baseURI).href; },
-  frameUrl(code) { return this._abs(`images/customize/frames/${code || '0001'}.png`); },
-  cardUrl(code)  { return this._abs(`images/customize/cards/${code || '0001'}.png`); },
-  panelUrl(code) { return this._abs(`images/customize/panels/${code || '0001'}.png`); },
-  emoteUrl(code) { return this._abs(`images/customize/emotes/${code || '0001'}.png`); },
-  cellUrl(code)  { return this._abs(`images/customize/cells/${code || '0001'}.png`); },
+  // Codes come from other players' profiles and end up inside url('...').
+  _code(code) { return /^\w+$/.test(code || '') ? code : '0001'; },
+  frameUrl(code) { return this._abs(`images/customize/frames/${this._code(code)}.png`); },
+  cardUrl(code)  { return this._abs(`images/customize/cards/${this._code(code)}.png`); },
+  panelUrl(code) { return this._abs(`images/customize/panels/${this._code(code)}.png`); },
+  emoteUrl(code) { return this._abs(`images/customize/emotes/${this._code(code)}.png`); },
+  cellUrl(code)  { return this._abs(`images/customize/cells/${this._code(code)}.png`); },
   // Cell URL to use when the row is "playing": the dedicated -green variant if
   // it exists for that code, otherwise the usual normal cell (with the CSS tint
   // taking over, see applyCellForStatus below).

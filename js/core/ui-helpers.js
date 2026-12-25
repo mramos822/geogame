@@ -192,3 +192,12 @@ window.showGlobalToast = function(msg) {
     setTimeout(() => { try { item.remove(); } catch (e) {} }, 280);
   }, 3200);
 };
+
+// The ONLY way to put a player-controlled value (names, avatars, room names,
+// anything from the DB or a realtime broadcast) inside an HTML string: turns it
+// into plain text, safe both as content and inside a quoted attribute. Without
+// it, a "name" containing markup would run as code in everyone else's browser.
+// Not needed with textContent / .src, which are already safe.
+window.escHtml = function (value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+};

@@ -83,9 +83,9 @@ function initLeaderboard() {
       el.className = 'lb-entry' + (p.id === 'vsopp' ? ' lb-vsopp' : '');
       el.id = `lb-${p.id}`;
       const avatarHTML = p.avatar
-        ? `<div class="lb-avatar lb-avatar-img-wrap"><img class="lb-avatar-img" src="${p.avatar}" onerror="this.parentNode.innerHTML='${p.initial || '?'}';this.parentNode.style.background='${p.color || '#888'}'"></div>`
-        : `<div class="lb-avatar" style="background:${p.color}">${p.initial}</div>`;
-      el.innerHTML = `<span class="lb-rank rank-other"></span>` + avatarHTML + `<span class="lb-name">${p.name}</span>` + `<span class="lb-score">${p.score.toLocaleString()}</span>`;
+        ? `<div class="lb-avatar lb-avatar-img-wrap"><img class="lb-avatar-img" src="${escHtml(p.avatar)}" data-initial="${escHtml(p.initial || '?')}" data-color="${escHtml(p.color || '#888')}" onerror="const w=this.parentNode;w.style.background=this.dataset.color;w.textContent=this.dataset.initial"></div>`
+        : `<div class="lb-avatar" style="background:${escHtml(p.color)}">${escHtml(p.initial)}</div>`;
+      el.innerHTML = `<span class="lb-rank rank-other"></span>` + avatarHTML + `<span class="lb-name">${escHtml(p.name)}</span>` + `<span class="lb-score">${escHtml(p.score.toLocaleString())}</span>`;
       el.style.transition = 'none';
       el.style.top = '-9999px';
       // Every row carries its real cardCode now (see buildFriendPlayers: 1v1 VS
@@ -129,8 +129,8 @@ function initLeaderboard() {
   playerEl.id = 'lb-player';
   const _myName = window._sbProfile?.name || localStorage.getItem('playerName') || 'Tú';
   playerEl.innerHTML = `<span class="lb-rank rank-other"></span>`
-                     + `<div class="lb-avatar"><img class="lb-avatar-img" src="${localStorage.getItem('profilePhoto') || 'images/profilepic/ppdefault.png'}"></div>`
-                     + `<span class="lb-name">${_myName}</span>`
+                     + `<div class="lb-avatar"><img class="lb-avatar-img" src="${escHtml(localStorage.getItem('profilePhoto')) || 'images/profilepic/ppdefault.png'}"></div>`
+                     + `<span class="lb-name">${escHtml(_myName)}</span>`
                      + `<span class="lb-score" id="lb-player-score">0</span>`;
   playerEl.style.transition = 'none';
   playerEl.style.top = '-9999px';

@@ -1247,12 +1247,12 @@ window.refreshVsSpectatorBadge = function (n) {
     const row = document.createElement('div');
     row.dataset.friendId = f.id;
     row.innerHTML =
-      `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${f.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
+      `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${escHtml(f.avatar) || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
       `<div class="versus-friend-info">` +
-        `<span class="versus-friend-name">${f.name}</span>` +
+        `<span class="versus-friend-name">${escHtml(f.name)}</span>` +
         `<span class="versus-friend-status${playing ? ' playing' : ''}"><span class="versus-friend-dot${playing ? ' playing' : ''}"></span>${statusTxt}</span>` +
       `</div>` +
-      `<button class="versus-challenge-btn${playing ? ' disabled' : ''}" ${playing ? 'disabled' : ''} data-id="${f.id}" data-name="${f.name}" data-avatar="${f.avatar || ''}">${playing ? T('social.playing', 'Jugando') : T('versus.challenge', 'Retar')}</button>`;
+      `<button class="versus-challenge-btn${playing ? ' disabled' : ''}" ${playing ? 'disabled' : ''} data-id="${escHtml(f.id)}" data-name="${escHtml(f.name)}" data-avatar="${escHtml(f.avatar) || ''}">${playing ? T('social.playing', 'Jugando') : T('versus.challenge', 'Retar')}</button>`;
     row.querySelector('.versus-challenge-btn').addEventListener('click', function () {
       if (this.disabled) return;
       if (typeof sfxCheck !== 'undefined') { sfxCheck.currentTime = 0; sfxPlay(sfxCheck); }
@@ -2550,8 +2550,8 @@ window.refreshVsSpectatorBadge = function (n) {
       // wedge itself (clear of the center hub logo AND the outer rim),
       // instead of sitting low/close to the hub.
       seat.style.transform = `rotate(${i * GQ_ROULETTE_SEAT_DEG}deg) translateY(-22cqmin)`;
-      seat.innerHTML = `<img src="${isMe ? myAvatar : oppAvatar}" alt="" draggable="false" oncontextmenu="return false">`
-        + `<span class="gq-roulette-seat-name">${isMe ? myName : oppName}</span>`;
+      seat.innerHTML = `<img src="${isMe ? escHtml(myAvatar) : escHtml(oppAvatar)}" alt="" draggable="false" oncontextmenu="return false">`
+        + `<span class="gq-roulette-seat-name">${isMe ? escHtml(myName) : escHtml(oppName)}</span>`;
       seatsEl.appendChild(seat);
     }
     // Pick any seat whose owner matches the real winner (which exact one of

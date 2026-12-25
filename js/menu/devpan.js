@@ -50,9 +50,7 @@
     const lang = (typeof window.getLang === 'function' && window.getLang() === 'en') ? 'en' : 'es';
     return TEXT[lang][k];
   }
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
+  const esc = (s) => window.escHtml(s);
   function click() { try { sfxCheck.currentTime = 0; sfxPlay(sfxCheck); } catch (e) {} }
   function isDev() { return !!window.DEV_UID && window._sbUserId === window.DEV_UID; }
   // Same round flag images as the rankings/friends rows (emoji flags don't

@@ -1263,7 +1263,7 @@ const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZ
 
 const COUNTRY_NAMES = {AF:'Afganistán',AL:'Albania',DZ:'Argelia',AD:'Andorra',AO:'Angola',AR:'Argentina',AM:'Armenia',AU:'Australia',AT:'Austria',AZ:'Azerbaiyán',BS:'Bahamas',BH:'Baréin',BD:'Bangladés',BB:'Barbados',BY:'Bielorrusia',BE:'Bélgica',BZ:'Belice',BJ:'Benín',BT:'Bután',BO:'Bolivia',BA:'Bosnia',BW:'Botsuana',BR:'Brasil',BN:'Brunéi',BG:'Bulgaria',BF:'Burkina Faso',BI:'Burundi',CV:'Cabo Verde',KH:'Camboya',CM:'Camerún',CA:'Canadá',CF:'Rep. Centroafricana',TD:'Chad',CL:'Chile',CN:'China',CO:'Colombia',KM:'Comoras',CG:'Congo',CR:'Costa Rica',HR:'Croacia',CU:'Cuba',CY:'Chipre',CZ:'Chequia',DK:'Dinamarca',DJ:'Yibuti',DM:'Dominica',DO:'Rep. Dominicana',EC:'Ecuador',EG:'Egipto',SV:'El Salvador',GQ:'Guinea Ecuatorial',ER:'Eritrea',EE:'Estonia',SZ:'Esuatini',ET:'Etiopía',FJ:'Fiyi',FI:'Finlandia',FR:'Francia',GA:'Gabón',GM:'Gambia',GE:'Georgia',DE:'Alemania',GH:'Ghana',GR:'Grecia',GD:'Granada',GT:'Guatemala',GN:'Guinea',GW:'Guinea-Bisáu',GY:'Guyana',HT:'Haití',HN:'Honduras',HU:'Hungría',IS:'Islandia',IN:'India',ID:'Indonesia',IR:'Irán',IQ:'Irak',IE:'Irlanda',IL:'Israel',IT:'Italia',JM:'Jamaica',JP:'Japón',JO:'Jordania',KZ:'Kazajistán',KE:'Kenia',KI:'Kiribati',KW:'Kuwait',KG:'Kirguistán',LA:'Laos',LV:'Letonia',LB:'Líbano',LS:'Lesoto',LR:'Liberia',LY:'Libia',LI:'Liechtenstein',LT:'Lituania',LU:'Luxemburgo',MG:'Madagascar',MW:'Malaui',MY:'Malasia',MV:'Maldivas',ML:'Malí',MT:'Malta',MH:'Islas Marshall',MR:'Mauritania',MU:'Mauricio',MX:'México',FM:'Micronesia',MD:'Moldavia',MC:'Mónaco',MN:'Mongolia',ME:'Montenegro',MA:'Marruecos',MZ:'Mozambique',MM:'Birmania',NA:'Namibia',NR:'Nauru',NP:'Nepal',NL:'Países Bajos',NZ:'Nueva Zelanda',NI:'Nicaragua',NE:'Níger',NG:'Nigeria',MK:'Macedonia del Norte',NO:'Noruega',OM:'Omán',PK:'Pakistán',PW:'Palaos',PA:'Panamá',PG:'Papúa N. Guinea',PY:'Paraguay',PE:'Perú',PH:'Filipinas',PL:'Polonia',PT:'Portugal',QA:'Catar',RO:'Rumanía',RU:'Rusia',RW:'Ruanda',KN:'San Cristóbal y N.',LC:'Santa Lucía',VC:'San Vicente',WS:'Samoa',SM:'San Marino',ST:'Santo Tomé',SA:'Arabia Saudita',SN:'Senegal',RS:'Serbia',SC:'Seychelles',SL:'Sierra Leona',SG:'Singapur',SK:'Eslovaquia',SI:'Eslovenia',SB:'Islas Salomón',SO:'Somalia',ZA:'Sudáfrica',SS:'Sudán del Sur',ES:'España',LK:'Sri Lanka',SD:'Sudán',SR:'Surinam',SE:'Suecia',CH:'Suiza',SY:'Siria',TW:'Taiwán',TJ:'Tayikistán',TZ:'Tanzania',TH:'Tailandia',TL:'Timor Oriental',TG:'Togo',TO:'Tonga',TT:'Trinidad y Tobago',TN:'Túnez',TR:'Turquía',TM:'Turkmenistán',TV:'Tuvalu',UG:'Uganda',UA:'Ucrania',AE:'Emiratos Árabes',GB:'Reino Unido',US:'Estados Unidos',UY:'Uruguay',UZ:'Uzbekistán',VU:'Vanuatu',VE:'Venezuela',VN:'Vietnam',YE:'Yemen',ZM:'Zambia',ZW:'Zimbabue'};
 function flag(cc){ if(!cc||cc.length!==2) return '🏳️'; const u=cc.toUpperCase(); if(!/^[A-Z]{2}$/.test(u)) return '🏳️'; return String.fromCodePoint(...[...u].map(c=>0x1F1E6+c.charCodeAt(0)-65)); }
-function countryName(cc){ return COUNTRY_NAMES[(cc||'').toUpperCase()] || (cc==='XX'||!cc?'Desconocido':cc); }
+function countryName(cc){ return COUNTRY_NAMES[(cc||'').toUpperCase()] || (/^[A-Za-z]{2}$/.test(cc||'')&&cc!=='XX'?cc:'Desconocido'); }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function rankClass(i){ return i===0?'gold':i===1?'silver':i===2?'bronze':''; }
 
@@ -2429,7 +2429,7 @@ function contextBadge(e){
   if(e.type === 'versus') return '<span class="mode-pill versus">⚔️ Compe</span>';
   if(e.type === 'globequiz') return '<span class="mode-pill session-campaign">🌎 GlobeQuiz</span>';
   const label = SESSION_LABELS[e.session_type] || '❔ Sin datos';
-  return `<span class="mode-pill session-${e.session_type||'unknown'}">${label}</span>`;
+  return `<span class="mode-pill session-${escapeHtml(e.session_type||'unknown')}">${label}</span>`;
 }
 function eventScoreCell(e){
   if(e.type === 'globequiz'){
@@ -2474,8 +2474,8 @@ function openDayPanel(rawKey, granularity){
   } else {
     tb.innerHTML = events.map(e=>{
       const hora = new Date(e.created_at).toLocaleTimeString('es', { hour:'2-digit', minute:'2-digit' });
-      const modeLabel = e.type === 'campaign' ? '🌍 Gira Mundial' : e.type === 'globequiz' ? '🌎 GlobeQuiz' : (MODE_LABELS[e.mode] || e.mode || '—');
-      const modePillClass = e.type === 'campaign' || e.type === 'globequiz' ? 'session-campaign' : (e.mode||'');
+      const modeLabel = e.type === 'campaign' ? '🌍 Gira Mundial' : e.type === 'globequiz' ? '🌎 GlobeQuiz' : (MODE_LABELS[e.mode] || escapeHtml(e.mode || '—'));
+      const modePillClass = e.type === 'campaign' || e.type === 'globequiz' ? 'session-campaign' : escapeHtml(e.mode||'');
       const score = eventScoreCell(e);
       return `<tr><td>${hora}</td><td>${playerCell(e.username, e.guest_name)}</td><td>${countryCell(e.country_code)}</td><td>${deviceIcon(e.device)}${platTag(e.platform)}</td>` +
         `<td><span class="mode-pill ${modePillClass}">${modeLabel}</span></td><td>${contextBadge(e)}</td><td class="n">${score}</td></tr>`;
@@ -2590,7 +2590,7 @@ $('acct-modal')?.addEventListener('click', (e)=>{ if(e.target.id === 'acct-modal
 const VS_MODE_LABELS = { flags: '🚩 Banderas', shapes: '🧩 Figuras', cities: '🏙️ Ciudades', monuments: '🗿 Monumentos', globequiz: '🌎 GlobeQuiz' };
 function vsModeLabel(mode){
   if(!mode) return '—';
-  return mode.split('+').map(m => VS_MODE_LABELS[m] || m).join(' + ');
+  return mode.split('+').map(m => VS_MODE_LABELS[m] || escapeHtml(m)).join(' + ');
 }
 function openVersusHistory(username){
   const all = (lastData && lastData.versusMatches) || [];
@@ -2960,7 +2960,7 @@ function renderIntegrity(flags, rl){
   tb.innerHTML = '<tr><th>Fecha</th><th>Jugador</th><th>Tipo</th><th style="text-align:right">Score</th><th>Motivo</th><th>Severidad</th><th></th></tr>' +
     flags.map(f=>{
       const fecha = new Date(f.created_at).toLocaleString('es');
-      const tipo = INTEGRITY_TYPE_LABELS[f.type] || f.type;
+      const tipo = INTEGRITY_TYPE_LABELS[f.type] || escapeHtml(f.type);
       const sevPill = f.severity==='crit'
         ? '<span class="status-pill churned"><span class="dotstat"></span>🔴 Crítico</span>'
         : '<span class="status-pill stale"><span class="dotstat"></span>🟡 Revisar</span>';
@@ -3114,7 +3114,7 @@ function applyGuestsView(){
     }).join('');
     const historyRows = (g.history||[]).slice(0,50).map(h=>{
       const fecha = new Date(h.created_at).toLocaleString('es');
-      const tipo = h.type==='campaign' ? '🌍 Gira Mundial' : h.type==='globequiz' ? '🌎 GlobeQuiz' : (MODE_LABELS[h.mode]||h.mode||'—');
+      const tipo = h.type==='campaign' ? '🌍 Gira Mundial' : h.type==='globequiz' ? '🌎 GlobeQuiz' : (MODE_LABELS[h.mode]||escapeHtml(h.mode||'—'));
       return `<tr><td>${fecha}</td><td>${tipo}</td><td class="n">${h.score!=null?h.score.toLocaleString('es'):'—'}</td></tr>`;
     }).join('');
     return `<div class="guest-card${g.flagged?' flagged':''}" data-idx="${i}">
@@ -3661,8 +3661,8 @@ function renderAccountGames(games){
   if(!games.length) return '<div class="empty">Sin partidas en este período</div>';
   const rows = games.slice(0, 200).map(g=>{
     const d = new Date(g.created_at).toLocaleString('es');
-    const modeLabel = g.type === 'campaign' ? '🌍 Gira Mundial' : g.type === 'globequiz' ? '🌎 GlobeQuiz' : (MODE_LABELS[g.mode] || g.mode || '—');
-    const modePillClass = g.type === 'campaign' || g.type === 'globequiz' ? 'session-campaign' : (g.mode||'');
+    const modeLabel = g.type === 'campaign' ? '🌍 Gira Mundial' : g.type === 'globequiz' ? '🌎 GlobeQuiz' : (MODE_LABELS[g.mode] || escapeHtml(g.mode || '—'));
+    const modePillClass = g.type === 'campaign' || g.type === 'globequiz' ? 'session-campaign' : escapeHtml(g.mode||'');
     const typeLabel = g.type === 'versus' ? ' <span class="mode-pill versus">VS</span>' : '';
     // Para un modo de juego suelto, indicar si fue parte de una Gira Mundial
     // o jugado por fuera (suelto / práctica informal).

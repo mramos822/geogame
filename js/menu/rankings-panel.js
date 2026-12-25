@@ -21,9 +21,6 @@
   // check inside) — analytics_events has no SELECT policy for anyone, so hiding
   // the button here is just cosmetic, not what protects the data.
   const ADMIN_GUEST_RANKINGS_UID = '530cb816-8562-4e7e-a538-15c6713fcc8d';
-  function _escapeHtml(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
 
   const SEL = 'id, username, avatar_url, hs_flags, hs_shapes, hs_cities, hs_monuments, hs_total, play_count, vs_wins, vs_losses, is_supporter, avg_sum_flags, avg_sum_shapes, avg_sum_cities, avg_sum_monuments, play_count_flags, play_count_shapes, play_count_cities, play_count_monuments, country_code, is_founder, cell_code, frame_code, panel_code, last_active, is_playing, is_practicing';
 
@@ -191,7 +188,7 @@
     const code = frameCode || '0001';
     const inset = (window.CUSTOMIZE_FRAME_INSET && window.CUSTOMIZE_FRAME_INSET[code]) || '-14.5%';
     return `<span class="loading-social-avatar-wrap cust-frame-wrap" style="--cust-frame:url('${CA.frameUrl(code)}');--cust-frame-inset:${inset}">` +
-      `<img class="loading-social-avatar" src="${avatarUrl}" onerror="this.src='images/profilepic/ppdefault.png'" alt="" draggable="false" oncontextmenu="return false">` +
+      `<img class="loading-social-avatar" src="${escHtml(avatarUrl)}" onerror="this.src='images/profilepic/ppdefault.png'" alt="" draggable="false" oncontextmenu="return false">` +
       `</span>`;
   }
   window._socialAvatarHtml = _socialAvatarHtml;
@@ -222,7 +219,7 @@
         el.innerHTML =
           `<span class="rankings-pos${medalCls}">#${r.rank}</span>` +
           _socialAvatarHtml('images/profilepic/ppdefault.png', '0001') +
-          `<div class="loading-social-info"><span class="loading-social-name">${_escapeHtml(r.name)}</span></div>` +
+          `<div class="loading-social-info"><span class="loading-social-name">${escHtml(r.name)}</span></div>` +
           `<div class="loading-social-score">` +
             (flagUrl ? `<img class="loading-social-flag" src="${flagUrl}" alt="" draggable="false" oncontextmenu="return false">` : '') +
             `<img class="loading-social-points" src="images/points.png" alt="" draggable="false" oncontextmenu="return false">` +
@@ -250,7 +247,7 @@
       el.innerHTML =
         `<span class="rankings-pos${medalCls}">#${r.rank}</span>` +
         _socialAvatarHtml(r.avatar, r.frameCode) +
-        `<div class="loading-social-info"><span class="loading-social-name">${r.name}</span></div>` +
+        `<div class="loading-social-info"><span class="loading-social-name">${escHtml(r.name)}</span></div>` +
         `<div class="loading-social-score">` +
           (flagUrl ? `<img class="loading-social-flag" src="${flagUrl}" alt="" draggable="false" oncontextmenu="return false">` : '') +
           (canDevSpectate ? `<img class="rankings-spectate-eye" src="images/spectate.png" alt="" draggable="false" oncontextmenu="return false" title="Ver partida (dev)">` : '') +
