@@ -19,6 +19,12 @@ Deno.serve(async (req: Request) => {
     return new Response('Method Not Allowed', { status: 405 });
   }
 
+  // Sin token configurado no se puede verificar nada: rechazar, nunca aceptar.
+  if (!KOFI_TOKEN) {
+    console.error('[kofi] falta KOFI_VERIFICATION_TOKEN');
+    return new Response('Server not configured', { status: 503 });
+  }
+
   try {
     // Ko-fi envía form-data con un campo "data" que contiene el JSON del pago
     const form    = await req.formData();
@@ -28,7 +34,7 @@ Deno.serve(async (req: Request) => {
     const payload = JSON.parse(raw as string);
 
     // Verificar token de Ko-fi para descartar requests falsos
-    if (KOFI_TOKEN && payload.verification_token !== KOFI_TOKEN) {
+    if (payload.verification_token !== KOFI_TOKEN) {
       return new Response('Unauthorized', { status: 401 });
     }
 
@@ -58,7 +64,7 @@ Deno.serve(async (req: Request) => {
       .update({ is_supporter: true })
       .eq('username', username)
       .select('id, username')
-      .single();
+      .maybeSingle(); // .single() daba error 500 si el nombre no existe
 
     if (error) throw error;
     if (!data) {
