@@ -1635,6 +1635,11 @@ const CHANGELOG = [
     'Corregido un error 403 intermitente al registrar la presencia de jugadores con sesión.',
   ]],
   ['4.0.17','2026-12-18',115,['GloboReto: "Suazilandia" ahora se acepta como respuesta válida para Esuatini.']],
+  ['4.0.18','2026-12-25',116,[
+    'Corregido: la tabla final de las partidas grupales no aparecía. Ahora se muestra siempre y cada jugador recibe sus monedas y XP.',
+    'Las partidas grupales ahora quedan guardadas en el historial, con el modo jugado y los puntajes.',
+    'Mejoras de seguridad en cómo se muestran nombres, fotos de perfil y nombres de sala.',
+  ]],
 ];
 function renderChangelog(){
   const el = $('changelog-list');
