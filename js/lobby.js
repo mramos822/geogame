@@ -12,6 +12,7 @@ window.LB = (() => {
   let _hostId   = null;
   let _channel  = null;
   let _members  = [];     // [{id, name, avatar, score, isHost, is_playing}]
+  let _channelReleased = false;    // given up on purpose while I spectate the room (see releaseChannel)
   let _memberProfilesChannel = null;
   let _memberProfilesKey = '';     // room + member ids that channel is watching
   let _memberProfilesSeq = 0;
@@ -30,21 +31,8 @@ window.LB = (() => {
   // is forced if it's not actually connected.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (!_lobbyId) return;
+    if (!_lobbyId || _channelReleased) return;
     if (!(_channel && _channel.state === 'joined')) _subscribe();
-    // Start countdown: the countdown itself is already computed against the
-    // real clock (until - Date.now()), not by counting ticks, so the
-    // displayed NUMBER always self-corrects as soon as the setInterval fires
-    // again. The problem is DIFFERENT: the actual match start
-    // (window.LB.start()) is done only by the HOST, and can only happen
-    // INSIDE that same _cdInterval — if the host's tab is backgrounded, the
-    // browser may throttle that timer to well over 200ms, so start() isn't
-    // called until the timer finally fires (could take a while) even though
-    // everyone else's time is long past — the reported "it desyncs from the
-    // rest": everyone else already hit 0 and is waiting for the lagging host
-    // to finally start. Forcing the check NOW on returning to the
-    // foreground avoids that wait.
-    if (_counting && _cdTick) _cdTick();
   });
 
   // Sends a room-update to the public channel; if the channel isn't ready yet, retries for up to 3s
@@ -267,6 +255,7 @@ window.LB = (() => {
   }
 
   async function _subscribe() {
+    _channelReleased = false;
     if (_channel) { try { await window.sb.removeChannel(_channel); } catch (e) {} _channel = null; }
     await _purgeStaleChannel(_lobbyId);
     // Subscribe to the public channel to be able to emit update signals to viewers
@@ -362,11 +351,12 @@ window.LB = (() => {
       .on('broadcast', { event: 'staterequest' }, ({ payload }) => { if (payload && payload.targetUid === _myId()) _resendMyState(); })
       // Pre-match sync panel (see _runLobbySyncGate in lobby.js's Lobby
       // module) — each member reports 'lready' once their local preload for
-      // the about-to-start mode resolves; the host alone decides 'llaunchgo'
-      // (all ready, or its 15s timeout kicked whoever wasn't) and every
+      // the about-to-start mode resolves ('lloading' until then); the host (or
+      // its replacement if it's gone) decides 'llaunchgo' and every
       // client (host included) waits for THAT before actually launching.
-      .on('broadcast', { event: 'lready' },    ({ payload }) => { if (payload && _onReadyMember) _onReadyMember(payload.uid); })
-      .on('broadcast', { event: 'llaunchgo' }, () => { if (_onLaunchGo) _onLaunchGo(); })
+      .on('broadcast', { event: 'lready' },    ({ payload }) => { if (payload && _onReadyMember) _onReadyMember(payload.uid, { ready: true, seed: payload.seed }); })
+      .on('broadcast', { event: 'lloading' },  ({ payload }) => { if (payload && _onReadyMember) _onReadyMember(payload.uid, { ready: false, seed: payload.seed }); })
+      .on('broadcast', { event: 'llaunchgo' }, ({ payload }) => { if (_onLaunchGo) _onLaunchGo(payload && payload.seed); })
       // Someone joined/left → re-query the room (_fetchMembers detects if I was
       // kicked). This event arrives for EVERY room, so other rooms are skipped;
       // if the payload doesn't say which room it is, re-query to be safe.
@@ -482,10 +472,13 @@ window.LB = (() => {
         try { await _channel.track({ uid: uid, t: Date.now() }); } catch (e) {}
         _sendHostClockPings();
         _scheduleFetchMembers(); // joins/leaves missed while (re)connecting
+        _resyncLobby();          // ...and a start/close/host change
         // Give 5s for everyone connected to track presence, then purge the absent
         const snapLobbyId = _lobbyId;
         setTimeout(async () => {
           if (!_channel || _lobbyId !== snapLobbyId || window._lobbyActive) return;
+          // Match starting: the sync gate decides who is gone, not this.
+          if (!_lobby || _lobby.status !== 'waiting') return;
           const state = _channel.presenceState();
           const presentIds = new Set(Object.values(state).flat().map(p => p.uid).filter(Boolean));
           if (!presentIds.size) return; // presence not received yet
@@ -733,6 +726,56 @@ window.LB = (() => {
     _fetchMembers();
   }
 
+  // Start of a match: removes whoever is gone. If I'm standing in for a host
+  // that disappeared, I become the host first.
+  async function dropMembers(ids) {
+    const lid = _lobbyId;
+    if (!lid) return;
+    try {
+      if (!isHost() && ids.includes(_hostId)) {
+        await window.sb.from('lobbies').update({ host_id: _myId() }).eq('id', lid);
+        if (lid !== _lobbyId) return;
+        _hostId = _myId(); if (_lobby) _lobby.host_id = _hostId;
+      }
+      await window.sb.from('lobby_members').delete().eq('lobby_id', lid).in('user_id', ids);
+    } catch (e) { console.warn('[LB] dropMembers:', e); }
+    _fetchMembers();
+  }
+
+  // The match never started because everyone else is gone: put the room back
+  // to waiting, with me as host, so it can be used again. If others are still
+  // connected they are playing without me and nothing is touched. Retries,
+  // because the server takes a while to notice an abrupt disconnection.
+  async function recoverRoom(attempt = 0) {
+    const lid = _lobbyId, uid = _myId();
+    if (!lid || !_channel || window._lobbyActive || !_lobby || _lobby.status !== 'active') return;
+    const present = Object.keys(_channel.presenceState()).filter(k => k.indexOf('spectator-') !== 0);
+    if (present.length !== 1 || present[0] !== uid) {
+      if (attempt < 3) setTimeout(() => { if (lid === _lobbyId) recoverRoom(attempt + 1); }, 20000);
+      return;
+    }
+    try {
+      await window.sb.from('lobbies').update({ status: 'waiting', seed: null, host_id: uid }).eq('id', lid);
+      await window.sb.from('lobby_members').delete().eq('lobby_id', lid).neq('user_id', uid);
+    } catch (e) { console.warn('[LB] recoverRoom:', e); }
+    _fetchMembers();
+  }
+
+  // Realtime doesn't replay what happened while disconnected: on every
+  // (re)connection, look at the room as it is now and react to a start, a
+  // close or a new host that I missed.
+  async function _resyncLobby() {
+    const lid = _lobbyId;
+    if (!lid || window._lobbyActive || window._lobbyInTransition) return;
+    let row = null;
+    try { row = (await window.sb.from('lobbies').select('*').eq('id', lid).maybeSingle()).data; } catch (e) {}
+    if (!row || lid !== _lobbyId || window._lobbyActive || window._lobbyInTransition) return;
+    _hostId = row.host_id;
+    _lobby  = row;
+    if (row.status === 'closed') { const cb = _onClosed; cleanup(); if (cb) cb('closed'); return; }
+    if (row.status === 'active' && row.seed != null && row.seed !== _seed && _onStart) { _seed = row.seed; _onStart(row); }
+  }
+
   async function start() {
     if (!isHost() || !_lobbyId) return;
     if (_members.length < 2) return; // need at least 2
@@ -879,11 +922,13 @@ window.LB = (() => {
   // Pre-match sync panel (see _runLobbySyncGate) — reported by EVERY member
   // once their local preload resolves; only the host acts on it (tracks
   // who's in, kicks stragglers on timeout, decides sendLaunchGo).
-  function sendReady()            { _bcast('lready', { uid: _myId() }); }
+  // seed identifies the match, so a late message from another one is ignored.
+  function sendReady(seed)        { _bcast('lready', { uid: _myId(), seed }); }
+  function sendLoading(seed)      { _bcast('lloading', { uid: _myId(), seed }); }
   // Host-only in practice (see _runLobbySyncGate), but not enforced here —
   // same trust model as sendModes/setGloboretoConfig (host-only by
   // convention, not by a server-side check).
-  function sendLaunchGo()         { _bcast('llaunchgo', {}); }
+  function sendLaunchGo(seed)     { _bcast('llaunchgo', { seed }); }
   // Bulk snapshot of GlobeQuiz group's CURRENT round guesses — answers a
   // 'staterequest' (see _resendMyState) alongside the round/pregame resend,
   // so a spectator who exits and re-enters (or reconnects) gets caught up
@@ -1005,6 +1050,7 @@ window.LB = (() => {
 
   function cleanup() {
     window._lobbyCountingDown = false;
+    _channelReleased = false;
     clearTimeout(_membersFetchTimer);
     if (_memberProfilesChannel) { try { window.sb.removeChannel(_memberProfilesChannel); } catch (e) {} _memberProfilesChannel = null; }
     if (_channel) { try { window.sb.removeChannel(_channel); } catch (e) {} _channel = null; }
@@ -1026,6 +1072,7 @@ window.LB = (() => {
   // client (same reason as VS.releaseChannel in vs.js, 1v1). The existing
   // resubscribeChannel() is the counterpart to restore the connection on return.
   async function releaseChannel() {
+    _channelReleased = true;
     if (_channel) {
       const ch = _channel;
       _channel = null;
@@ -1065,7 +1112,7 @@ window.LB = (() => {
     create, joinByCode, joinById, leave, kick, start, reportScore, listPublic, cleanup, releaseChannel, markExpectedLeave,
     sendCountdown, sendCancel, sendNotReady, sendWrong, sendEmote, sendVisibility, sendName, sendFinished, sendReveal, sendScore, setPublic, isPublic, restoreActive, transferHost, cleanupMine,
     sendRound, sendTick, sendPregame, sendPostgame, sendAnswer, sendTimesUp, sendSplash, sendAdvancing, sendGq, sendGqGuesses,
-    sendReady, sendLaunchGo,
+    sendReady, sendLoading, sendLaunchGo, dropMembers, recoverRoom,
     sendInvite, listenForInvites, setName, getName, setModes, getModes, sendModes, setGloboretoConfig, getGloboretoConfig,
     isHost, getMembers, getLobby, getCode, getId, getSeed,
     refreshMembers: () => _fetchMembers(),
@@ -1339,6 +1386,12 @@ window.Lobby = (() => {
 
   // ── Start countdown (10s, cancelable) ────────────────────────────────────────
   let _counting = false;
+  // The host's tab may be in the background when the countdown ends, with its
+  // timers slowed down by the browser, and the whole room waits for its start:
+  // check right away on returning to the foreground.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && _counting && _cdTick) _cdTick();
+  });
   let _cdInterval = null;
   let _cdTick = null; // reference to the current tick, to force an immediate check (see visibilitychange)
 
@@ -1482,7 +1535,7 @@ window.Lobby = (() => {
         // (_runLobbySyncGate runs before window._lobbyActive flips true) —
         // that overlay is its own standalone popup, not necessarily torn
         // down by _backToVersusFromLobby's screen switch.
-        document.getElementById('lobby-sync-panel')?.style.setProperty('display', 'none');
+        if (_abortSyncGate) _abortSyncGate();
         _backToVersusFromLobby();
         if (typeof window.showVersusToast === 'function') {
           window.showVersusToast(reason === 'kicked'
@@ -1626,14 +1679,9 @@ window.Lobby = (() => {
   // everyone's obviously already loaded by then): a row per member with
   // their card grayscale + a spinner until their client reports 'lready'
   // (their local asset preload for the about-to-start mode resolved), then
-  // a check mark. The host tracks everyone and, after either all are ready
-  // or LOBBY_SYNC_TIMEOUT_MS elapses (kicking whoever still isn't), sends
-  // 'llaunchgo' — every client (host included) waits for THAT specific
-  // signal before calling through to the real launch, so a slow join can
-  // never leave some clients playing already while others are still
-  // loading.
-  const LOBBY_SYNC_TIMEOUT_MS = 15000;
-  let _syncGateActive = false;
+  // a check mark. Then someone sends 'llaunchgo' (see _runLobbySyncGate) and
+  // every client waits for THAT signal before the real launch, so a slow join
+  // can never leave some clients playing while others are still loading.
   function _lobbySyncPreloadFor(mode) {
     if (_isGloboretoMode(mode) && typeof window._gqGroupPreload === 'function') return window._gqGroupPreload();
     return Promise.resolve(); // flags/shapes/cities/monuments: already preloaded up front, see manifest.js
@@ -1669,84 +1717,141 @@ window.Lobby = (() => {
   function _hideLobbySyncPanel() {
     document.getElementById('lobby-sync-panel')?.style.setProperty('display', 'none');
   }
-  // proceedFn is called EXACTLY once, when it's genuinely time to launch —
-  // after 'llaunchgo' AND my OWN local preload has resolved (whichever
-  // comes last — a slow-loading client must never get waved through before
-  // it's actually ready itself, even if the room-wide go-ahead beats it).
-  function _runLobbySyncGate(mode, proceedFn) {
+  // Every client repeats its state ("loading" / "ready") while it waits, so a
+  // lost message never matters, and each one can tell who is alive, who is only
+  // slow and who is gone. The decision to start belongs to the host; if the host
+  // goes silent, the first member still alive (same order for everyone) takes
+  // over. proceedFn is called EXACTLY once: after the go-ahead AND my own
+  // preload, whichever comes last.
+  const SYNC_PULSE_MS       = 1500;
+  const SYNC_SILENT_MS      = 10000;  // was talking and stopped → gone
+  const SYNC_NEVER_HEARD_MS = 15000;  // never said anything → gone
+  const SYNC_HOST_NEVER_MS  = 18000;  // same for the host, a bit longer: it decides at 15s
+  const SYNC_ONLINE_MS      = 4000;   // heard someone this recently → my own connection works
+  const SYNC_MAX_MS         = 40000;  // still loading after this → start without them
+  const SYNC_ALONE_MS       = 25000;  // nobody else heard for this long → back to the room
+  const SYNC_LATE_GO_MS     = 60000;  // after starting, keep telling latecomers to go
+  let _abortSyncGate = null;          // closes the gate in progress without launching
+  function _runLobbySyncGate(mode, seed, proceedFn) {
+    if (_abortSyncGate) _abortSyncGate();
     const members = window.LB.getMembers() || [];
     // Not worth the panel for a lone tester session, and the "everyone
     // ready" check below would never resolve with just myself in `members`
     // anyway (isHost()-gated launch decision assumes a real room).
     if (members.length < 2) { proceedFn(); return; }
-    _syncGateActive = true;
     const panel = document.getElementById('lobby-sync-panel');
     if (panel) panel.style.display = 'flex';
     _renderLobbySyncPanel(members);
-    const readyUids = new Set();
     const myId = window._sbUserId;
-    let done = false, launchGoReceived = false, myPreloadDone = false;
-    let readyResendTimer = null;
-    const finish = () => {
-      if (done) return;
+    const startedAt = Date.now();
+    const seen = new Map(); // uid → { ready, at }
+    let done = false, goReceived = false, myReady = false, decided = false, lastPulse = 0;
+    const elapsed   = () => Date.now() - startedAt;
+    const silentFor = uid => Date.now() - (seen.has(uid) ? seen.get(uid).at : startedAt);
+    const isReady   = uid => !!(seen.get(uid) && seen.get(uid).ready);
+    const isGone    = uid => silentFor(uid) > (seen.has(uid) ? SYNC_SILENT_MS : SYNC_NEVER_HEARD_MS);
+
+    const close = () => {
       done = true;
-      _syncGateActive = false;
-      clearTimeout(timeoutTimer);
-      clearInterval(readyResendTimer);
+      _abortSyncGate = null;
+      clearInterval(ticker);
       window.LB.onReadyMember(null);
       window.LB.onLaunchGo(null);
       _hideLobbySyncPanel();
+    };
+    const tryFinish = () => {
+      if (done || !goReceived || !myReady) return;
+      close();
+      // Someone who missed the go-ahead keeps reporting: answer them.
+      const launchedAt = Date.now();
+      let lastAnswer = 0;
+      window.LB.onReadyMember((uid, info) => {
+        if (uid === myId || (info && info.seed != null && info.seed !== seed)) return;
+        const now = Date.now();
+        if (now - launchedAt > SYNC_LATE_GO_MS || now - lastAnswer < SYNC_PULSE_MS) return;
+        lastAnswer = now;
+        window.LB.sendLaunchGo(seed);
+      });
       proceedFn();
     };
-    const tryFinish = () => { if (launchGoReceived && myPreloadDone) finish(); };
-    window.LB.onLaunchGo(() => { launchGoReceived = true; tryFinish(); });
-    window.LB.onReadyMember(uid => {
-      if (!uid || readyUids.has(uid)) return;
-      readyUids.add(uid);
-      _markLobbySyncReady(uid);
-      // Only the host decides when to actually go — but computes it the
-      // same way on every 'lready' it sees, not just its own.
-      if (window.LB.isHost() && members.every(m => readyUids.has(m.id))) {
-        clearTimeout(timeoutTimer);
-        window.LB.sendLaunchGo();
+    const giveUp = () => {
+      close();
+      _stopCountdown();
+      window.LB.recoverRoom?.();
+      if (typeof window.showVersusToast === 'function') window.showVersusToast(T('lobby.startFailed', 'No se pudo iniciar la partida. Intenta de nuevo.'));
+    };
+    const pulse = () => {
+      const now = Date.now();
+      if (done || goReceived || now - lastPulse < SYNC_PULSE_MS - 300) return;
+      lastPulse = now;
+      if (myReady) window.LB.sendReady(seed); else window.LB.sendLoading(seed);
+    };
+    const iDecide = (roster) => {
+      if (window.LB.isHost()) return true;
+      const host = roster.find(m => m.isHost);
+      const hostGone = !host || silentFor(host.id) > (seen.has(host.id) ? SYNC_SILENT_MS : SYNC_HOST_NEVER_MS);
+      if (!hostGone) return false;
+      const heir = roster.find(m => m.id === myId || (!m.isHost && seen.has(m.id) && !isGone(m.id)));
+      return !!heir && heir.id === myId;
+    };
+    const decide = () => {
+      if (done) return;
+      const roster = window.LB.getMembers() || [];
+      const others = roster.filter(m => m.id !== myId);
+      if (goReceived) { // only my own preload is missing
+        if (elapsed() > SYNC_MAX_MS + SYNC_NEVER_HEARD_MS) giveUp();
+        return;
       }
-    });
-    _lobbySyncPreloadFor(mode).then(() => {
-      myPreloadDone = true;
+      if (elapsed() > SYNC_ALONE_MS && !others.some(m => seen.has(m.id) && !isGone(m.id))) { giveUp(); return; }
+      if (decided) { window.LB.sendLaunchGo(seed); return; } // my own go-ahead hasn't come back yet
+      if (!others.length || !iDecide(roster)) return;
+      const gone = others.filter(m => isGone(m.id));
+      const live = others.filter(m => !isGone(m.id));
+      const late = live.filter(m => !isReady(m.id));
+      const timeUp = elapsed() > SYNC_MAX_MS;
+      if (!live.length || ((late.length || !myReady) && !timeUp)) return;
+      // Never remove anybody because of MY connection being down.
+      const drop = timeUp ? gone.concat(late) : gone;
+      if (drop.length && !live.some(m => seen.has(m.id) && silentFor(m.id) < SYNC_ONLINE_MS)) return;
+      decided = true;
+      if (drop.length) window.LB.dropMembers(drop.map(m => m.id));
+      window.LB.sendLaunchGo(seed);
+    };
+
+    window.LB.onLaunchGo(goSeed => {
+      if (goSeed != null && goSeed !== seed) return; // from another match
+      goReceived = true;
       tryFinish();
-      if (!_syncGateActive) return; // gate already resolved before my own preload finished
-      // Keeps RE-sending 'lready' every 1.5s instead of just once — all 4+
-      // clients enter this gate at slightly different times (each reacts to
-      // its OWN receipt of the room going 'active', real network jitter),
-      // so a client whose preload resolves fast (three.js/countries already
-      // cached in this tab from an earlier match, or the other 4 modes'
-      // near-instant Promise.resolve()) could broadcast its ONE 'lready'
-      // before the HOST had even reached this function and attached its
-      // onReadyMember listener yet — broadcasts aren't persisted/replayed,
-      // so that message was just gone, and the host's 15s timeout later
-      // kicked someone who, from their own side, was ready the whole time
-      // (the reported "starting a match like this kicked everyone out of
-      // the room, some got 'you're left alone'"). A resend within the same
-      // 15s window reliably lands once the host's listener is up.
-      window.LB.sendReady();
-      readyResendTimer = setInterval(() => { if (_syncGateActive) window.LB.sendReady(); }, 1500);
     });
-    const timeoutTimer = setTimeout(() => {
-      if (!window.LB.isHost()) return; // non-host clients just keep waiting for 'llaunchgo'
-      // Never kick myself even if MY OWN preload is what's still pending —
-      // tryFinish() above already makes sure I don't proceed ahead of my
-      // own readiness regardless of when 'llaunchgo' arrives.
-      members.filter(m => m.id !== myId && !readyUids.has(m.id))
-        .forEach(m => window.LB.kick(m.id));
-      window.LB.sendLaunchGo();
-    }, LOBBY_SYNC_TIMEOUT_MS);
+    window.LB.onReadyMember((uid, info) => {
+      if (!uid || (info && info.seed != null && info.seed !== seed)) return;
+      const ready = !info || info.ready !== false;
+      seen.set(uid, { ready: ready || isReady(uid), at: Date.now() });
+      if (ready) _markLobbySyncReady(uid);
+      // Also driven by messages: the browser slows down the timers of a
+      // background tab, but not what arrives through the connection.
+      pulse();
+      decide();
+    });
+    const load = () => _lobbySyncPreloadFor(mode).then(() => {
+      if (done) return;
+      myReady = true;
+      lastPulse = 0;
+      pulse();
+      tryFinish();
+      decide();
+    }, () => { if (!done) setTimeout(load, 2000); });
+    const ticker = setInterval(() => { pulse(); decide(); }, SYNC_PULSE_MS);
+    _abortSyncGate = close;
+    pulse();
+    load();
   }
 
   // ── Launch the flags match in lobby mode ─────────────────────────────────────
   function _launchLobbyGame(seed, modeIdx) {
     if ((modeIdx || 0) === 0) {
       const mode = _savedLobbyModes.length ? _savedLobbyModes[0] : (_getActiveModes(window.LB.getLobby())[0] || 'flags');
-      _runLobbySyncGate(mode, () => _launchLobbyGameNow(seed, modeIdx));
+      _runLobbySyncGate(mode, seed, () => _launchLobbyGameNow(seed, modeIdx));
       return;
     }
     _launchLobbyGameNow(seed, modeIdx);

@@ -524,7 +524,7 @@ window.shapesSpectatorShowRound = function (payload) {
       // an already-resolved round nobody will see "live"; clear it and wait for
       // the next round.
       if (_shapesSpecSvg)   { _shapesSpecSvg.remove();   if (_shapesSpecSvg === svgEl) _shapesSpecSvg = null; }
-      if (_shapesSpecBoard) { _shapesSpecBoard.remove(); if (_shapesSpecBoard === board) _shapesSpecBoard = null; }
+      if (_shapesSpecBoard) { _shapesSpecBoard.remove(); _shapesSpecBoard = null; }
       if (_shapesSpecImg)   { _shapesSpecImg.remove();   if (_shapesSpecImg === img) _shapesSpecImg = null; }
       if (_shapesSpecClip)  { _shapesSpecClip.remove();  if (_shapesSpecClip === clip) _shapesSpecClip = null; }
       return;

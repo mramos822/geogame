@@ -136,7 +136,7 @@ window.VS = (() => {
         if (m.status === 'active' && _onScore) _onScore(m.host_score, m.guest_score);
         // Guest declined / not available → notify the host
         if ((m.status === 'declined' || m.status === 'expired') && _role === 'host' && !_started) {
-          _hideOutgoingPopup();
+          window._vsHideOutgoingPopup?.();
           const T2 = (k, d) => (typeof t === 'function' ? t(k) : d);
           if (typeof window.showVersusToast === 'function') {
             window.showVersusToast(m.status === 'declined'
@@ -345,7 +345,8 @@ window.VS = (() => {
     _subscribe(_matchId);
     if (window.Analytics && typeof window.Analytics.logVersusFunnel === 'function') window.Analytics.logVersusFunnel('sent', mode);
     // Auto-expire if the guest doesn't answer within 30s
-    setTimeout(() => expire(), 30000);
+    // (only THIS invite: by then there may be a newer one)
+    setTimeout(() => { if (_matchId === data.id) expire(); }, 30000);
     return data;
   }
 
@@ -1424,6 +1425,7 @@ window.refreshVsSpectatorBadge = function (n) {
     if (pop) pop.style.display = 'none';
     clearTimeout(_outTimer);
   }
+  window._vsHideOutgoingPopup = _hideOutgoingPopup; // used by the VS module above
 
   // ── Incoming invite (guest) ───────────────────────────────────────────────
 
