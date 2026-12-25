@@ -1655,6 +1655,13 @@ const CHANGELOG = [
     'Carga: el juego ya no espera a los anuncios para mostrar el menú.',
     'Cuentas, multijugador y GloboReto ya no dependen de servidores externos: las librerías están en el propio sitio con versión fija.',
   ]],
+  ['4.0.22','2026-12-25',120,[
+    '1v1: un corte de conexión ya no termina la partida. Hay 15 segundos para volver, aparece "Reconectando…" y al regresar se recuperan el marcador y las jugadas.',
+    'Salas: si alguien pierde la señal de inicio, tarda en cargar o se cae el anfitrión, la partida empieza igual y nadie queda trabado.',
+    'Salas: solo se borran las abandonadas (nadie activo en 10 minutos), ya no por antigüedad.',
+    'Reto 1v1: si el rival lo rechaza, el aviso de espera se cierra y te lo informa.',
+    'La conexión en vivo se recupera más rápido después de un corte.',
+  ]],
 ];
 function renderChangelog(){
   const el = $('changelog-list');
