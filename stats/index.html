@@ -1645,6 +1645,11 @@ const CHANGELOG = [
     'GloboReto: confirmar vuelve a responder si antes habías mirado la partida de otro jugador.',
     'Las estrellas de acierto en el mapa se mueven a la misma velocidad en cualquier monitor.',
   ]],
+  ['4.0.20','2026-12-25',118,[
+    'Amigos: si se corta la conexión, las solicitudes que llegaron mientras tanto aparecen apenas vuelve.',
+    'Muchas menos consultas al servidor: la de amigos solo se repite cada 5 segundos si la conexión en vivo está cortada o el panel está abierto.',
+    'Salas: ya no se vuelve a pedir la lista de jugadores con cada puntaje ni por cambios en otras salas, y quien entra durante un corte aparece al reconectar.',
+  ]],
 ];
 function renderChangelog(){
   const el = $('changelog-list');
