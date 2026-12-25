@@ -30,7 +30,6 @@ window.monumentsSpectatorEnter = function () {
   _monumentsSpecIsFirstRound = true;
   _monumentsSpecPregameSeen  = false;
   window.pendingGameMode = 'monuments';
-  _monumentsSpecLastCard = null;
   const ls = document.getElementById('loading-screen');
   if (ls) ls.style.display = 'none';
   if (typeof loadGameSFX === 'function') loadGameSFX();
@@ -126,7 +125,6 @@ window.monumentsSpectatorExit = function (switchingMode) {
   pregameAborted = true;
   clearTimeout(pregameTimeout); pregameTimeout = null;
   if (typeof sfxCountdown !== 'undefined') { try { sfxCountdown.pause(); sfxCountdown.currentTime = 0; } catch (e) {} }
-  _monumentsSpecLastCard = null;
   mapGameOver = true;
   clearTimeout(_monumentsSpecTimesUpT1); clearTimeout(_monumentsSpecTimesUpT2);
   if (slideMonumentIn._nameTimer) { clearTimeout(slideMonumentIn._nameTimer); slideMonumentIn._nameTimer = null; }
@@ -337,11 +335,9 @@ window.monumentsSpectatorUpdateScore = function (score, dots) {
   }
 };
 
-let _monumentsSpecLastCard = null;
 // oppName/oppAvatar/oppScore: see long comment in citiesSpectatorSetPlayerCard.
 window.monumentsSpectatorSetPlayerCard = function (name, avatar, score, oppName, oppAvatar, oppScore, cardCode, oppCardCode) {
   if (!_monumentsSpecMode) return;
-  _monumentsSpecLastCard = { name, avatar, score, oppName, oppAvatar, oppScore, cardCode, oppCardCode };
   const lb = document.getElementById('leaderboard');
   if (!lb) return;
   const rowH = getLbRowHeight();
@@ -431,11 +427,6 @@ window.monumentsSpectatorTimesUpEffect = function (target) {
   const prevZ = el.style.zIndex; el.style.zIndex = '50';
   setTimeout(() => { el.style.zIndex = prevZ; }, 2600);
   if (typeof window._applyTimesUpEffect === 'function') window._applyTimesUpEffect(el);
-};
-
-window.monumentsSpectatorReposition = function () {
-  if (!_monumentsSpecMode || !_monumentsSpecLastCard) return;
-  window.monumentsSpectatorSetPlayerCard(_monumentsSpecLastCard.name, _monumentsSpecLastCard.avatar, _monumentsSpecLastCard.score);
 };
 
 window.monumentsSpectatorShowTimesUp = function () {

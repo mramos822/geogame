@@ -2444,7 +2444,6 @@
   // alone can't tell my attempts from the opponent's any more (see
   // globequizGetVsSummary).
   let _gqTurnsMyGuessCount = 0;
-  let _gqTypingSendTimer = null; // throttles the live-typing broadcast (see the input listener in initGlobeQuiz)
 
   // ── "Por turnos": per-turn countdown (20s → 0) + AFK auto-kick ────────────
   const GQ_TURN_TIME_SECONDS = 20;
@@ -4222,7 +4221,6 @@
   let _gqTurnsActiveUid    = null;
   let _gqTurnsMyAttempts   = 0;         // mis intentos ESTA ronda (puede ser >1 si la vuelta se repite y me toca de nuevo)
   let _gqTurnsMyBestKm     = Infinity;
-  let _gqTurnsMyBestAtMs   = 0;
   let _gqTurnsTimerInterval = null;
   let _gqTurnsSecondsLeft   = 0;
   let _gqTurnsStartedAt     = 0;
@@ -5103,7 +5101,6 @@
     _gqGroupRoundScored    = false;
     _gqTurnsMyAttempts     = 0;
     _gqTurnsMyBestKm       = Infinity;
-    _gqTurnsMyBestAtMs     = 0;
     _gqTurnsActiveUid      = null;
     _gqTurnsOrder          = [];
     _gqTurnsLastTypingText = '';
@@ -5246,7 +5243,7 @@
     const dir = bearingArrow(bearing(country.centroid, dailyCountry.centroid));
     const color = distColor(km);
     guesses.push({ name: country.name, km, dir, color });
-    if (km < _gqTurnsMyBestKm) { _gqTurnsMyBestKm = km; _gqTurnsMyBestAtMs = Date.now() - gqTimerStart; }
+    if (km < _gqTurnsMyBestKm) _gqTurnsMyBestKm = km;
     drawTexture();
     renderGuessList();
     updateHint();
@@ -7014,7 +7011,6 @@
     // match (the reported "the position of the cards doesn't update").
     _gqSpecPositionVsLeaderboard(true);
   }
-  window.globequizSpectatorBumpTurnCard = function (isFriend, km) { _gqSpecBumpTurnCard(!!isFriend, km); };
 
   // "Por turnos" ONLY: the single LIVE source of truth for a spectator — a
   // real guess (never a timeout) from either side, straight off the

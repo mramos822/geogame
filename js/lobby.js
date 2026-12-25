@@ -1314,7 +1314,6 @@ window.Lobby = (() => {
   // ── Start countdown (10s, cancelable) ────────────────────────────────────────
   let _counting = false;
   let _cdInterval = null;
-  let _cdUntil = null;
   let _cdTick = null; // reference to the current tick, to force an immediate check (see visibilitychange)
 
   function _applyCountdownButtons(active) {
@@ -1377,7 +1376,6 @@ window.Lobby = (() => {
     // network latency alone (normally well under a second), not a
     // multi-second clock-skew estimate that can itself be wrong.
     until = Date.now() + LOBBY_COUNTDOWN_MS;
-    _cdUntil = until;
     window._lobbyCountingDown = true;
     _applyCountdownButtons(true);
     clearInterval(_cdInterval);
@@ -1402,7 +1400,7 @@ window.Lobby = (() => {
 
   function _stopCountdown() {
     _counting = false;
-    _cdUntil = null; _cdTick = null;
+    _cdTick = null;
     window._lobbyCountingDown = false;
     clearInterval(_cdInterval); _cdInterval = null;
     _hideGlobalCdBar();

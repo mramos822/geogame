@@ -608,36 +608,6 @@ window.sbRecordVersusMatch = async function(matchKey, kind, mode, score, won) {
 
 // ── FRIENDS ─────────────────────────────────────────────────────────────────
 
-window.sbGetFriends = async function(userId) {
-  const { data, error } = await sb
-    .from('friendships')
-    .select(`id, status, initiated_by,
-      profile_a:user_a(id,username,avatar_url,hs_flags,hs_shapes,hs_cities,hs_monuments,hs_total),
-      profile_b:user_b(id,username,avatar_url,hs_flags,hs_shapes,hs_cities,hs_monuments,hs_total)`)
-    .or(`user_a.eq.${userId},user_b.eq.${userId}`)
-    .eq('status', 'accepted');
-  if (error) throw error;
-  return (data || []).map(f => {
-    const p = f.profile_a.id === userId ? f.profile_b : f.profile_a;
-    return {
-      id:     p.id,
-      name:   p.username,
-      // Best Gira Mundial (campaign) result — see rankings-panel.js _totalScore.
-      score:  p.hs_total || 0,
-      avatar: p.avatar_url || 'images/profilepic/ppdefault.png',
-    };
-  });
-};
-
-window.sbGetPendingRequests = async function(userId) {
-  const { data, error } = await sb
-    .from('friendships')
-    .select(`id, initiated_by, profile_a:user_a(id,username,avatar_url)`)
-    .eq('user_b', userId).eq('status', 'pending');
-  if (error) throw error;
-  return data || [];
-};
-
 window.sbSendFriendRequest = async function(fromId, toUsername) {
   const { data: target, error: fe } = await sb
     .from('profiles').select('id').eq('username', toUsername).single();
@@ -657,11 +627,6 @@ window.sbSendFriendRequest = async function(fromId, toUsername) {
 
 window.sbAcceptRequest = async function(friendshipId) {
   const { error } = await sb.from('friendships').update({ status: 'accepted' }).eq('id', friendshipId);
-  if (error) throw error;
-};
-
-window.sbRemoveFriend = async function(friendshipId) {
-  const { error } = await sb.from('friendships').delete().eq('id', friendshipId);
   if (error) throw error;
 };
 

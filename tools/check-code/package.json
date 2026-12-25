@@ -1,0 +1,6 @@
+{
+  "name": "check-code",
+  "private": true,
+  "description": "Dev-only checker, never loaded by the game",
+  "dependencies": { "acorn": "8", "eslint-scope": "8" }
+}

@@ -513,12 +513,6 @@ window.shapesSpectatorShowRound = function (payload) {
     { top: '76%', right: '26%', rot: '3deg'  },
   ];
 
-  // First round after entering: tags wait for the 3-2-1 to end (like the real
-  // player's startDelay=PREGAME_DURATION); later rounds appear immediately
-  // (startDelay=0), like showCountryShape() with no pregame.
-  const PREGAME_DURATION = (typeof SHAPES_PREGAME_STEPS !== 'undefined')
-    ? SHAPES_PREGAME_STEPS.reduce((s, x) => s + x.hold, 0) : 0;
-
   let tagsRevealed = false;
   function revealTags() {
     if (tagsRevealed) return;

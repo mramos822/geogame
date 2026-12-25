@@ -13,3 +13,6 @@ supabase/.temp/
 
 # Reference screenshots the user drops here for the assistant to look at — local only, never published
 /images/prompt/
+
+# Dev-only code checker dependencies
+/tools/check-code/node_modules/

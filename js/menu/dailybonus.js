@@ -146,7 +146,6 @@
   // a sleeping tab / laptop can miss the timer: re-check whenever the tab comes back
   document.addEventListener('visibilitychange', () => { if (!document.hidden) newDayCheck(); });
 
-  window.maybeDailyBonus = function () { startPolling(); };
   scheduleMidnight();
   setTimeout(startPolling, 2500);
 })();

@@ -126,8 +126,6 @@ function getSfxTracks() {
     typeof sfxLevel2 !== 'undefined' ? sfxLevel2 : null,
   ].filter(Boolean);
 }
-// Kept for any external/legacy caller — the union of both categories.
-function getAllSfx() { return getMusicTracks().concat(getSfxTracks()); }
 
 // Paints ONE popup's fill/handle/percentage label from a level — shared by
 // both sliders, `prefix` picks which ('vol' for music, 'sfx' for sfx,
@@ -164,7 +162,6 @@ function applySfxVolume() {
 // Exposed so any OTHER file that wants to respect the real level (instead of
 // the old binary isMuted) can.
 window.getMusicVolumeLevel = () => _platformMuted ? 0 : musicVolumeLevel;
-window.getSfxVolumeLevel   = () => _platformMuted ? 0 : sfxVolumeLevel;
 // Legacy name from before the split — kept pointing at SFX specifically,
 // since that's what almost every old `isMuted`-reading call site plays.
 window.getVolumeLevel = () => _platformMuted ? 0 : sfxVolumeLevel;

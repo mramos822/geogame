@@ -228,17 +228,11 @@ function _startSocialListPoll() {
   _socialListPollInterval = setInterval(() => {
     const panelOpen = !document.getElementById('loading-social-group')?.classList.contains('table-gone');
     if (!panelOpen) { _checkRequestsBadge(); return; }
-    const friendDetailOpen = !document.getElementById('loading-friend-group')?.classList.contains('table-gone');
     // Full resync every 5s: catches friendship changes Realtime missed and
     // re-orders the list if sorting by connection.
     loadSocialData(false);
   }, 5000);
 }
-function _stopSocialListPoll() {
-  clearInterval(_socialListPollInterval);
-  _socialListPollInterval = null;
-}
-
 // ── RESYNC ON RETURN TO FOREGROUND ──────────────────────────────────────────
 // On mobile the OS suspends the Realtime WebSocket AND throttles/pauses timers
 // while the tab is backgrounded (screen locked, app switched). Realtime does not

@@ -793,7 +793,6 @@ window.GroupSpectate = (() => {
   // next available — the reported "at the exact moment times up appears,
   // their availability to be spectated must be removed".
   const _finishedUids = new Set();
-  let _trackDebounceTimer = null;
   // Automatic reconnection: the Supabase Realtime WebSocket can close on its
   // own (server closes it for inactivity/limit, network glitch) — the
   // channel goes to CLOSED/CHANNEL_ERROR/TIMED_OUT and the spectator was
@@ -822,31 +821,7 @@ window.GroupSpectate = (() => {
       _onPostgame({ kind: 'final', members, _fallback: true });
     }, 3500);
   }
-  // Sends the presence track() (current pov) only 400ms AFTER the last POV
-  // change, not on each one — see the long comment in _movePov. Coalesces
-  // any burst of clicks into a single message to the server with the final
-  // value.
-  let _lastTrackAt = 0;
-  let _lastTrackedPov = null;
   let _advancePovTimer = null; // margin before forcing a POV change when the current one finishes (see 'timesup')
-  // HARD THROTTLE: max 1 track() every 2s, and only if the POV actually
-  // changed since the last one. The presence track() (spectator counter)
-  // doesn't need to be instant, and sending it repeatedly — even at ~1/sec
-  // switching POV calmly — seems to be what the Realtime server cuts (CLOSED
-  // → reconnection). Switching POV every 1-1.5s previously sent ~1 track/sec;
-  // now, at most 1 every 2s with the final value.
-  function _scheduleTrack() {
-    clearTimeout(_trackDebounceTimer);
-    const doTrack = () => {
-      if (!_channel || _currentPovMemberId === _lastTrackedPov) return;
-      _lastTrackedPov = _currentPovMemberId;
-      _lastTrackAt = Date.now();
-      _channel.track({ pov: _currentPovMemberId, t: Date.now() }).catch(() => {});
-    };
-    const since = Date.now() - _lastTrackAt;
-    if (since >= 2000) doTrack();
-    else _trackDebounceTimer = setTimeout(doTrack, 2000 - since);
-  }
 
   function _myId() { return window._sbUserId || null; }
   function _isFromPov(uid) { return !!uid && uid === _currentPovMemberId; }
@@ -1486,7 +1461,6 @@ window.GroupSpectate = (() => {
   async function stop() {
     _stopping = true; // INTENTIONAL close — so the status callback doesn't trigger reconnection
     _reconnecting = false;
-    clearTimeout(_trackDebounceTimer);
     clearTimeout(_povUiTimer); _povUiTimer = null;
     clearTimeout(_advancePovTimer); _advancePovTimer = null;
     clearTimeout(_postgameFallbackTimer); _postgameFallbackTimer = null;
@@ -1507,7 +1481,6 @@ window.GroupSpectate = (() => {
       try { await window.sb.removeChannel(ch); } catch (e) {}
     }
     _lobbyId = null; _members = []; _currentPovMemberId = null;
-    _lastTrackedPov = null; _lastTrackAt = 0;
     Object.keys(_scores).forEach(k => delete _scores[k]);
     Object.keys(_dots).forEach(k => delete _dots[k]);
     Object.keys(_lastState).forEach(k => delete _lastState[k]);
