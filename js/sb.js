@@ -45,7 +45,16 @@ async function _sbFilteredFetch(input, init) {
   return new Response(body, { status: res.status, statusText: res.statusText, headers });
 }
 
-const sb = supabase.createClient(_SB_URL, _SB_ANON, _SB_HIDE_CG_AVATARS ? { global: { fetch: _sbFilteredFetch } } : {});
+// Realtime reconnection pace. The library's default waits up to 10s between
+// attempts, so a 5-10s drop took far longer to recover and ended 1v1 matches.
+// Quick for the first ~20s (random part: not everyone at once), then relaxed.
+const _SB_REALTIME = {
+  reconnectAfterMs: tries => (tries <= 3 ? 1000 : tries <= 12 ? 2000 : 10000) + Math.random() * 500,
+};
+const sb = supabase.createClient(_SB_URL, _SB_ANON, {
+  realtime: _SB_REALTIME,
+  ...(_SB_HIDE_CG_AVATARS ? { global: { fetch: _sbFilteredFetch } } : {}),
+});
 window.sb = sb;
 
 if (_SB_HIDE_CG_AVATARS) {

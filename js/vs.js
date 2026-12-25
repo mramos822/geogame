@@ -70,7 +70,24 @@ window.VS = (() => {
   let _pollId    = null;
   let _started   = false; // prevents _onStart from firing more than once
   let _oppGoneTimer = null; // grace period before declaring abandonment by presence
-  const OPP_GRACE_MS = 6000;
+  // Same length on both sides: how long the one who dropped has to come back,
+  // and how long the other one waits for them.
+  const OPP_GRACE_MS = 15000;
+  const RECONNECT_MS = 15000;
+  // Connection of THIS client (see _connLost/_connBack).
+  let _connLostAt = 0;       // 0 = connected
+  let _connLostStatus = null;
+  let _connTimer = null;
+  let _onConn = null;        // cb('lost' | 'back' | 'end', ms) — registered once, like _onSubscribeError
+  let _onForfeit = null;     // cb() — I was away too long and the opponent already won
+  // What I've told the opponent this round. Broadcasts aren't replayed, so after
+  // a drop each side repeats its own ('sync') and the other applies only what
+  // it's missing.
+  let _roundNo = 0;          // rematches reuse the same match row
+  let _myScore = null, _myEnd = null, _myWin = null, _myTurns = [];
+  let _oppTurnsSeen = 0;
+  let _myReady = false;      // GloboReto: my globe finished loading
+  let _oppDeclaredGone = false;
   // The opponent announced (broadcast 'gameend', see reportGameEnd) that they
   // finished THEIR timer and are about to release their channel to spectate
   // me on loan (_enterWaitAsSpectator) — that disconnect on their side is
@@ -106,8 +123,125 @@ window.VS = (() => {
 
   // ── Realtime channel ───────────────────────────────────────────────────────
 
+  // status 'abandoned' names a winner: if it isn't me, I'm the one who was away.
+  function _handleAbandonedRow(m) {
+    clearTimeout(_oppGoneTimer);
+    if (m.winner_id && m.winner_id !== _myId()) { if (_onForfeit) _onForfeit(); }
+    else if (_onOppLeft) _onOppLeft();
+  }
+
+  // A dropped channel is NOT the end of the match: the library reconnects by
+  // itself (see _SB_REALTIME in sb.js). Only if it isn't back after RECONNECT_MS the duel is closed.
+  function _connLost(status) {
+    if (_connLostAt) return; // the library reports every failed retry
+    _connLostAt = Date.now();
+    _connLostStatus = status;
+    if (_onConn) _onConn('lost', 0);
+    _connTimer = setTimeout(() => {
+      const st = _connLostStatus;
+      _connReset();
+      if (_onSubscribeError) _onSubscribeError(st);
+    }, RECONNECT_MS);
+  }
+  function _connReset(state) {
+    clearTimeout(_connTimer);
+    if (!_connLostAt) return;
+    const ms = Date.now() - _connLostAt;
+    _connLostAt = 0;
+    if (_onConn) _onConn(state || 'end', ms);
+  }
+
+  function _sendSync(want) {
+    if (!_channel || !_role) return;
+    const payload = { role: _role, round: _roundNo, score: _myScore, end: _myEnd, win: _myWin, ready: _myReady, turns: _myTurns, over: _oppDeclaredGone, want: !!want };
+    try { _channel.send({ type: 'broadcast', event: 'sync', payload }); } catch (e) {}
+  }
+  function _applyOppEnd(end) {
+    if (_oppFinishedGameEnd) return;
+    _oppFinishedGameEnd = true;
+    clearTimeout(_oppGoneTimer);
+    if (_onGameEnd) _onGameEnd(end);
+  }
+  function _applyOppScore(score) {
+    if (typeof score !== 'number' || !_match) return;
+    _match[_role === 'host' ? 'guest_score' : 'host_score'] = score;
+    if (_onScore) _onScore(_match.host_score, _match.guest_score);
+  }
+  // Turn hand-offs must be applied in order and only once.
+  function _applyOppTurn(p) {
+    if (typeof p.n !== 'number') { if (_onGqTurnGuess) _onGqTurnGuess(p); return; } // older client
+    if (p.n < _oppTurnsSeen) return;                    // already have it
+    if (p.n > _oppTurnsSeen) { _sendSync(true); return; } // one got lost: ask for all
+    _oppTurnsSeen++;
+    if (_onGqTurnGuess) _onGqTurnGuess(p);
+  }
+  function _onSync(p) {
+    if (!p || p.role === _role || !_match) return;
+    if (p.want) _sendSync(false);
+    if (p.over) { if (_onForfeit) _onForfeit(); return; }
+    if (p.round !== _roundNo) return;
+    if (p.ready && _onReady) _onReady({ role: p.role });
+    _applyOppScore(p.score);
+    (p.turns || []).forEach(t => { if (t.n >= _oppTurnsSeen) _applyOppTurn(t); });
+    if (p.win && _onAnswer) _onAnswer({ role: p.role, ...p.win });
+    if (p.end) _applyOppEnd(p.end);
+  }
+  // Back online in the middle of a match: catch up in both directions, through
+  // the opponent and through the match row (in case they aren't listening).
+  async function _resyncMatch() {
+    const id = _matchId;
+    if (!id || !_role || !_started) return;
+    _sendSync(true);
+    const mine = _role === 'host' ? 'host' : 'guest', opp = mine === 'host' ? 'guest' : 'host';
+    if (_myEnd) { try { _channel.send({ type: 'broadcast', event: 'gameend', payload: _myEnd }); } catch (e) {} }
+    try {
+      const upd = {};
+      if (_myScore != null) upd[mine + '_score'] = _myScore;
+      if (_myEnd) upd[mine + '_state'] = { finished: true, score: _myEnd.score, ts: Date.now() };
+      else if (_myWin) upd[mine + '_state'] = { ..._myWin, ts: Date.now() };
+      if (Object.keys(upd).length) await window.sb.from('matches').update(upd).eq('id', id).eq('status', 'active');
+      const m = await _getMatch(id);
+      if (id !== _matchId || !_match) return;
+      if (m.status === 'abandoned') { _handleAbandonedRow(m); return; }
+      if ((m[opp + '_score'] || 0) > (_match[opp + '_score'] || 0)) _applyOppScore(m[opp + '_score']);
+      const st = m[opp + '_state'];
+      if (st && st.finished) _applyOppEnd({ role: opp, score: st.score });
+    } catch (e) { console.warn('[VS] resync:', e); }
+    // They may have left while I was away (no 'leave' event for me).
+    setTimeout(() => {
+      if (id !== _matchId || !_channel || _oppFinishedGameEnd || _connLostAt || !_match) return;
+      if (!_channel.presenceState()[_match[opp + '_id']]) _startOppGone();
+    }, 3000);
+  }
+  function _setOppGrey(on) {
+    ['flags', 'shapes', 'cities'].forEach(k => window[k + 'SetVsDisconnected']?.(on));
+  }
+  function _startOppGone() {
+    clearTimeout(_oppGoneTimer);
+    _setOppGrey(true);
+    _oppGoneTimer = setTimeout(() => {
+      if (_connLostAt) return; // I'm the one who is offline
+      if (_onOppLeft) _onOppLeft();
+    }, OPP_GRACE_MS);
+  }
+  // I win because the opponent never came back: leave it written, so they find
+  // out if they return later.
+  async function claimAbandon() {
+    if (!_matchId) return;
+    _oppDeclaredGone = true;
+    try { await window.sb.from('matches').update({ status: 'abandoned', winner_id: _myId() }).eq('id', _matchId).eq('status', 'active'); } catch (e) {}
+  }
+  function _resetRound() {
+    _myScore = _myEnd = _myWin = null;
+    _myTurns = [];
+    _oppTurnsSeen = 0;
+    _myReady = false;
+    _oppFinishedGameEnd = false;
+  }
+
   function _subscribe(matchId) {
     if (_channel) _channel.unsubscribe();
+    let ch = null;
     const uid = _myId();
     // NOT a private channel (was `private: true`). A private channel makes the
     // JOIN depend on the realtime socket already carrying a valid JWT and on a
@@ -132,7 +266,7 @@ window.VS = (() => {
         if (m.status === 'active' && _onStart && !_started) { _started = true; _onStart(m); }
         if (m.status === 'finished' && _onEnd)  _onEnd(m.winner_id);
         // Explicit opponent abandonment (wrote status=abandoned with winner=us)
-        if (m.status === 'abandoned' && _onOppLeft) { clearTimeout(_oppGoneTimer); _onOppLeft(); }
+        if (m.status === 'abandoned') _handleAbandonedRow(m);
         if (m.status === 'active' && _onScore) _onScore(m.host_score, m.guest_score);
         // Guest declined / not available → notify the host
         if ((m.status === 'declined' || m.status === 'expired') && _role === 'host' && !_started) {
@@ -173,9 +307,10 @@ window.VS = (() => {
       // showing the result.
       .on('broadcast', { event: 'gameend' }, ({ payload }) => {
         if (!payload) return;
-        _oppFinishedGameEnd = true;
-        if (_onGameEnd) _onGameEnd(payload);
+        if (payload.role === _role) return;
+        _applyOppEnd(payload);
       })
+      .on('broadcast', { event: 'sync' }, ({ payload }) => _onSync(payload))
       // Opponent's exact selection (index/chosen option) — consumed by
       // spectator mode to recreate the click in real time; doesn't affect the game.
       .on('broadcast', { event: 'answer' }, ({ payload }) => {
@@ -214,7 +349,7 @@ window.VS = (() => {
       })
       // GloboReto "por turnos": the wrong guess that just passed the turn.
       .on('broadcast', { event: 'gqturnguess' }, ({ payload }) => {
-        if (_onGqTurnGuess && payload) _onGqTurnGuess(payload);
+        if (payload && payload.role !== _role) _applyOppTurn(payload);
       })
       // GloboReto "por turnos": live preview of what the active player is typing.
       .on('broadcast', { event: 'gqtyping' }, ({ payload }) => {
@@ -248,12 +383,7 @@ window.VS = (() => {
         // channel to spectate me on loan — not a real abandonment. Nothing to
         // declare here.
         if (_oppFinishedGameEnd) return;
-        clearTimeout(_oppGoneTimer);
-        // Permanent grey: show the disconnect visually right away
-        if (typeof window.flagsSetVsDisconnected === 'function') window.flagsSetVsDisconnected(true);
-        if (typeof window.shapesSetVsDisconnected === 'function') window.shapesSetVsDisconnected(true);
-        if (typeof window.citiesSetVsDisconnected === 'function') window.citiesSetVsDisconnected(true);
-        _oppGoneTimer = setTimeout(() => { if (_onOppLeft) _onOppLeft(); }, OPP_GRACE_MS);
+        _startOppGone();
       })
       .on('presence', { event: 'join' }, ({ key }) => {
         if (!key) return;
@@ -268,7 +398,7 @@ window.VS = (() => {
           setTimeout(_resendStateTo, 40);
           return;
         }
-        if (key !== uid) clearTimeout(_oppGoneTimer); // opponent came back in time; grey stays permanent
+        if (key !== uid) { clearTimeout(_oppGoneTimer); _setOppGrey(false); } // opponent is (back) here
       })
       // Spectator counter: 'sync' (not join/leave) because it's the only
       // event that guarantees presenceState() is already consistent — reading
@@ -276,7 +406,10 @@ window.VS = (() => {
       // (timing race), which is why the counter didn't drop when someone left.
       .on('presence', { event: 'sync' }, () => { _updateSpectatorCount(); })
       .subscribe(async (status) => {
+        if (ch && _channel !== ch) return; // late event from a channel already released
         if (status === 'SUBSCRIBED') {
+          const wasLost = !!_connLostAt;
+          _connReset('back');
           try { await _channel.track({ uid: uid, t: Date.now() }); } catch (e) {}
           // Catch-up: if the opponent accepted while the subscription was
           // confirming, the realtime event already passed; check the current
@@ -286,11 +419,14 @@ window.VS = (() => {
               const m = await _getMatch(_matchId);
               if (m && m.status === 'active') { _match = m; _started = true; _onStart(m); }
             } catch (e) {}
+          } else if (wasLost) {
+            _resyncMatch();
           }
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          if (_onSubscribeError) _onSubscribeError(status);
+          _connLost(status);
         }
       });
+    ch = _channel;
   }
 
   // ── Listen for incoming invites (guest) ────────────────────────────────────
@@ -428,6 +564,8 @@ window.VS = (() => {
     // payload.role; without it, NO branch ever matched and the fast
     // broadcast was mute (the score only updated when the slower
     // postgres_changes arrived, or the change wasn't noticed at all).
+    _myScore = score;
+    if (detail && detail.win) _myWin = detail;
     if (_channel) { try { _channel.send({ type: 'broadcast', event: 'score', payload: { role: _role, score } }); } catch (e) {} }
     const update = { [scoreField]: score };
     if (detail) {
@@ -450,6 +588,7 @@ window.VS = (() => {
   // Announces that THIS client finished loading its heavy assets and can
   // start (see _vsGqAwaitBothReady, "GlobeQuiz: instant win").
   function reportReady() {
+    _myReady = true;
     if (_channel) { try { _channel.send({ type: 'broadcast', event: 'ready', payload: { role: _role } }); } catch (e) {} }
   }
 
@@ -496,7 +635,8 @@ window.VS = (() => {
   // the original round's startedAt (the reported "the timer shows something
   // different from the real one" for a late-joining spectator).
   function reportGqTurnGuess(payload) {
-    _lastGqTurnGuess = { role: _role, ...(payload || {}) };
+    _lastGqTurnGuess = { role: _role, ...(payload || {}), n: _myTurns.length };
+    _myTurns.push(_lastGqTurnGuess);
     if (_channel && _role) { try { _channel.send({ type: 'broadcast', event: 'gqturnguess', payload: _lastGqTurnGuess }); } catch (e) {} }
   }
   // GloboReto "por turnos": live preview of what I'm typing, while it's my
@@ -552,6 +692,7 @@ window.VS = (() => {
   // screen instead of letting them watch the opponent (the reported "it
   // kicks me straight to the menu").
   async function releaseChannel() {
+    _connReset();
     if (_channel) {
       const ch = _channel;
       _channel = null;
@@ -574,6 +715,7 @@ window.VS = (() => {
   function reportGameEnd(score, revealAt) {
     if (!_matchId || !_role) return;
     const payload = { role: _role, score };
+    _myEnd = { role: _role, score }; // without revealAt: it would be stale on a resend
     if (revealAt) payload.revealAt = revealAt;
     if (_channel) { try { _channel.send({ type: 'broadcast', event: 'gameend', payload }); } catch (e) {} }
     const stateField = _role === 'host' ? 'host_state' : 'guest_state';
@@ -755,10 +897,13 @@ window.VS = (() => {
   // ── Clean up state ─────────────────────────────────────────────────────────
 
   function cleanup() {
+    _connReset();
     if (_channel) { _channel.unsubscribe(); _channel = null; }
     clearInterval(_pollId);
     clearTimeout(_oppGoneTimer);
-    _oppFinishedGameEnd = false;
+    _resetRound();
+    _roundNo = 0;
+    _oppDeclaredGone = false;
     _matchId = _role = _match = null;
     _onStart = _onScore = _onEnd = _onOppLeft = _onWrong = _onGameEnd = _onAnswer = _onReady = _onGqAbort = _onGqPhase = null;
     _onRematch = _onResultLeave = _onRematchGo = _onGqTurnGuess = _onGqTyping = null;
@@ -838,6 +983,11 @@ window.VS = (() => {
     onGqTurnGuess: cb => { _onGqTurnGuess = cb; },
     onGqTyping: cb => { _onGqTyping = cb; },
     onSubscribeError: cb => { _onSubscribeError = cb; },
+    onConn:    cb => { _onConn = cb; },
+    onForfeit: cb => { _onForfeit = cb; },
+    isReconnecting: () => !!_connLostAt,
+    claimAbandon,
+    newRound: () => { _roundNo++; _resetRound(); },
     getMatch: () => _match,
     getRole:  () => _role,
     getMatchId: () => _matchId,
@@ -951,7 +1101,11 @@ window.refreshVsSpectatorBadge = function (n) {
   // game time left than the original lifeline.
   function _armGameEndFallback() {
     clearTimeout(_gameEndFallbackTimer);
-    _gameEndFallbackTimer = setTimeout(() => _tryShowVsResultWhenBothDone(true), 12000);
+    _gameEndFallbackTimer = setTimeout(() => {
+      // I'm the one offline: wait for the reconnection, not for the opponent.
+      if (window.VS.isReconnecting()) _armGameEndFallback();
+      else _tryShowVsResultWhenBothDone(true);
+    }, 12000);
   }
   // Shared wall clock at which the result must be shown — see the long
   // comment in _tryShowVsResultWhenBothDone. Each client used to show the
@@ -1752,16 +1906,20 @@ window.refreshVsSpectatorBadge = function (n) {
     // spectate covers that case: if the opponent's announcement arrives in
     // that little while, we go straight to the result without going through
     // spectator mode at all.
-    setTimeout(() => {
-      if (_resultShown) return;
+    const waitOrWatch = () => {
+      if (_resultShown || !window._vsActive) return;
       if (_oppGameEnded) { _tryShowVsResultWhenBothDone(); return; }
+      // Offline right now: watching the opponent needs the connection back (and
+      // a moment to hear whether they had already finished).
+      if (window.VS.isReconnecting()) { setTimeout(waitOrWatch, 1200); return; }
       // The opponent is genuinely still playing; instead of leaving the
       // player staring at a frozen screen / the already-off TIME'S UP
       // overlay, we drop them on loan into spectator mode OF THEIR OWN
       // OPPONENT (same pipeline friends already use to spectate) until the
       // opponent also finishes.
       _enterWaitAsSpectator();
-    }, 600);
+    };
+    setTimeout(waitOrWatch, 600);
   };
 
   async function _enterWaitAsSpectator() {
@@ -1877,6 +2035,7 @@ window.refreshVsSpectatorBadge = function (n) {
     // game, so doing both at once would clobber the DOM.
     _exitWaitAsSpectator();
     _endedByAbandon = true;
+    window.VS.claimAbandon();
     // GlobeQuiz: snapshot the duel summary BEFORE globequizHardReset() below
     // wipes dailyCountry/guesses — the cream end panel needs the country and
     // both attempt counts.
@@ -2348,6 +2507,7 @@ window.refreshVsSpectatorBadge = function (n) {
 
   function _gqvrDoRelaunch(seed) {
     // Reset the round-scoped duel state (same fields _launchVersus clears).
+    window.VS.newRound();
     _resultShown = false;
     _gqLoseHandled = false;
     _gqSyncFailed = false;
@@ -3521,8 +3681,52 @@ window.refreshVsSpectatorBadge = function (n) {
   // returns to the loading screen) — before this, a CHANNEL_ERROR left
   // _vsLaunching/_vsActive stuck true forever, with no error message,
   // blocking any new duel until manually reloading the page.
+  // Diagnostics of a drop can't be sent while offline: keep them and send them
+  // when the connection is back (or on the next visit).
+  const DIAG_KEY = 'gcVsDiag';
+  function _queueDiag(text) {
+    try {
+      const list = JSON.parse(localStorage.getItem(DIAG_KEY) || '[]');
+      list.push([text, _vsCurrentMode || null]);
+      localStorage.setItem(DIAG_KEY, JSON.stringify(list.slice(-10)));
+    } catch (e) {}
+  }
+  function _flushDiag() {
+    try {
+      if (navigator.onLine === false || typeof window.Analytics?.logVersusFunnel !== 'function') return;
+      const list = JSON.parse(localStorage.getItem(DIAG_KEY) || '[]');
+      if (!list.length) return;
+      localStorage.removeItem(DIAG_KEY);
+      list.forEach(([text, mode]) => window.Analytics.logVersusFunnel(text, mode));
+    } catch (e) {}
+  }
+  window.addEventListener('online', () => setTimeout(_flushDiag, 3000));
+
+  function _showReconnecting(on) {
+    let el = document.getElementById('vs-reconnecting');
+    if (!on) { if (el) el.remove(); return; }
+    if (el) return;
+    el = document.createElement('div');
+    el.id = 'vs-reconnecting';
+    el.textContent = T('vs.reconnecting', 'Reconectando…');
+    (window.appStage || document.body).appendChild(el);
+  }
+  window.VS.onConn((state, ms) => {
+    _showReconnecting(state === 'lost' && window._vsActive && !_resultShown);
+    if (state !== 'back') return;
+    _queueDiag('diag:reconnect:ok:' + Math.round(ms / 1000) + 's:active=' + (window._vsActive ? 1 : 0));
+    _flushDiag();
+  });
+  // Came back, but the opponent had already been given the win.
+  window.VS.onForfeit(() => {
+    if (!window._vsActive || _resultShown) return;
+    if (typeof window.showVersusToast === 'function') window.showVersusToast(T('vs.awayTooLong', 'Estuviste desconectado demasiado tiempo y perdiste el duelo'));
+    if (typeof window.quitToMenu === 'function') window.quitToMenu();
+  });
+
   window.VS.onSubscribeError((status) => {
-    try { window.Analytics?.logVersusFunnel?.('diag:subscribe:' + status + ':active=' + (window._vsActive ? 1 : 0), _vsCurrentMode); } catch (e) {}
+    _queueDiag('diag:subscribe:' + status + ':active=' + (window._vsActive ? 1 : 0));
+    _flushDiag();
     if (typeof window.showVersusToast === 'function') {
       const timedOut = status === 'TIMED_OUT';
       window.showVersusToast(
@@ -3543,6 +3747,7 @@ window.refreshVsSpectatorBadge = function (n) {
   });
 
   window._vsStartListening = function() {
+    _flushDiag();
     window.VS.listenForInvites(
       match => _showIncomingPopup(match),
       m => {

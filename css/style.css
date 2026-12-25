@@ -12544,6 +12544,21 @@ body.is-mobile .lobby-gq-stepper-val { min-width: 6.5cqmin; font-size: 2.9cqmin;
    terminó" (assets propios ya limpiados) y "llegaron los datos del rival"
    (canal soltado + reconexión + resend, con latencia de red real de por
    medio) para que no se sienta como una pantalla congelada. */
+/* 1v1: my connection dropped, the match goes on while it comes back */
+#vs-reconnecting {
+  position: absolute;
+  top: 3cqmin;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9000;
+  padding: 1.2cqmin 3cqmin;
+  border-radius: 999px;
+  background: rgba(20, 24, 38, 0.88);
+  color: #ffe066;
+  font-size: 2.6cqmin;
+  font-weight: 700;
+  pointer-events: none;
+}
 #vs-wait-spinner {
   position: absolute;
   inset: 0;
