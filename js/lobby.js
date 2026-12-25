@@ -473,6 +473,7 @@ window.LB = (() => {
         _sendHostClockPings();
         _scheduleFetchMembers(); // joins/leaves missed while (re)connecting
         _resyncLobby();          // ...and a start/close/host change
+        _touchLobby();
         // Give 5s for everyone connected to track presence, then purge the absent
         const snapLobbyId = _lobbyId;
         setTimeout(async () => {
@@ -561,40 +562,19 @@ window.LB = (() => {
     }
   }
 
-  // Deletes/closes abandoned rooms:
-  //  • my previous "waiting" ones (one host = max 1 waiting room)
-  //  • any global "waiting" more than 2h without starting
-  //  • any global "active" more than 45 min (zombie match from a tab close)
-  async function _cleanupStale() {
-    const uid = _myId();
-    const cutoff30m = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-    const cutoff45m = new Date(Date.now() - 45 * 60 * 1000).toISOString();
-    try {
-      // Delete my own old rooms — RLS always allows it
-      if (uid) {
-        let q = window.sb.from('lobbies').delete().eq('host_id', uid).in('status', ['waiting', 'closed', 'active']);
-        if (_lobbyId) q = q.neq('id', _lobbyId);
-        await q;
-      }
-      // Attempt global deletion via RPC (SECURITY DEFINER, bypasses RLS)
-      try { await window.sb.rpc('cleanup_stale_lobbies'); } catch (_) {}
-      // Direct lobbies fallback (may fail due to RLS on others' rooms)
-      await window.sb.from('lobbies').delete().in('status', ['waiting', 'closed']).lt('created_at', cutoff30m);
-      // Very old active rooms → close
-      await window.sb.from('lobbies').update({ status: 'closed' }).eq('status', 'active').lt('created_at', cutoff45m);
-      // Terminal or very old active matches (global, may fail due to RLS)
-      await window.sb.from('matches').delete()
-        .in('status', ['abandoned', 'declined', 'expired', 'finished', 'cancelled'])
-        .lt('created_at', cutoff30m);
-      await window.sb.from('matches').update({ status: 'abandoned' })
-        .eq('status', 'active').lt('created_at', cutoff45m);
-    } catch (e) {}
+  // Tells the server I'm still in this room, once a minute. Abandoned rooms are
+  // deleted there (cron, see cleanup_stale_lobbies), only when nobody inside has
+  // reported for 10 minutes — never by age and never from a player's browser.
+  function _touchLobby() {
+    if (!_lobbyId || !_myId()) return;
+    Promise.resolve(window.sb.rpc('touch_lobby', { p_lobby: _lobbyId })).catch(() => {});
   }
+  setInterval(_touchLobby, 60000);
 
   async function create(isPublic) {
     const uid = _myId();
     if (!uid) throw new Error('not logged in');
-    await _cleanupStale();
+    await cleanupMine(); // one waiting room per host
     const { data, error } = await window.sb.from('lobbies')
       .insert({ host_id: uid, code: _genCode(), is_public: !!isPublic, mode: 'flags', status: 'waiting', max_players: 10 })
       .select().single();
@@ -632,6 +612,7 @@ window.LB = (() => {
       const { data: hosted } = await window.sb.from('lobbies')
         .select('id').eq('host_id', uid).eq('status', 'waiting');
       for (const lob of (hosted || [])) {
+        if (lob.id === _lobbyId) continue; // the one I'm in
         const { data: mems } = await window.sb.from('lobby_members')
           .select('user_id, joined_at').eq('lobby_id', lob.id).order('joined_at');
         const others = (mems || []).filter(m => m.user_id !== uid);
@@ -1008,7 +989,6 @@ window.LB = (() => {
   }
 
   async function listPublic() {
-    _cleanupStale().catch(() => {}); // close zombie rooms in the background
     let lobbies = null, error = null;
     ({ data: lobbies, error } = await window.sb.from('lobbies')
       .select('id, code, name, host_id, max_players, mode, modes, created_at')
@@ -1042,9 +1022,6 @@ window.LB = (() => {
       max: l.max_players || 10,
       mode: l.mode || 'flags', modes: l.modes || null,
     }));
-    // Silently delete empty rooms (everyone disconnected without closing)
-    const emptyIds = result.filter(l => l.count === 0).map(l => l.id);
-    if (emptyIds.length) Promise.resolve(window.sb.from('lobbies').delete().in('id', emptyIds)).catch(() => {});
     return result.filter(l => l.count > 0 && l.count < l.max);
   }
 

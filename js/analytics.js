@@ -193,7 +193,7 @@
 
   // 1 event per finished versus game (called by the host when closing the match).
   // Separate from `matches`: that table is ephemeral state and its 'finished'
-  // rows are deleted in the room cleanup (see lobby.js _cleanupStale), so it's
+  // rows are deleted in the room cleanup (see cleanup_stale_lobbies in supabase/migrations), so it's
   // no use as a history source for the stats panel.
   // `kind` is '1v1' | 'group'. One event per ROOM / match session (host only),
   // never per player: a group room of 8 is 1 versus, not 8.
