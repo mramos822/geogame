@@ -68,6 +68,7 @@ window.VS = (() => {
   // Registered ONCE at login (see "VERSUS UI" below), not per match.
   let _onSubscribeError = null;
   let _pollId    = null;
+  let _inviteTimer = null; // 30s auto-expire of the invite I sent (one at a time)
   let _started   = false; // prevents _onStart from firing more than once
   let _oppGoneTimer = null; // grace period before declaring abandonment by presence
   const OPP_GRACE_MS = 6000;
@@ -345,7 +346,8 @@ window.VS = (() => {
     _subscribe(_matchId);
     if (window.Analytics && typeof window.Analytics.logVersusFunnel === 'function') window.Analytics.logVersusFunnel('sent', mode);
     // Auto-expire if the guest doesn't answer within 30s
-    setTimeout(() => expire(), 30000);
+    clearTimeout(_inviteTimer);
+    _inviteTimer = setTimeout(() => expire(data.id).catch(() => {}), 30000);
     return data;
   }
 
@@ -391,12 +393,15 @@ window.VS = (() => {
 
   // ── Expire (host, no response) ─────────────────────────────────────────────
 
-  async function expire() {
-    if (!_matchId) return;
-    const current = await _getMatch(_matchId);
-    if (current.status === 'pending') {
+  // `id` ties the call to ONE invite: without it, the timer of a cancelled
+  // invite expired whichever invite happened to be open when it fired.
+  async function expire(id = _matchId) {
+    if (!id || id !== _matchId) return;
+    const current = await _getMatch(id);
+    if (current.status === 'pending' && id === _matchId) {
       await window.sb.from('matches')
-        .update({ status: 'expired' }).eq('id', _matchId);
+        .update({ status: 'expired' }).eq('id', id).eq('status', 'pending');
+      if (id !== _matchId) return;
       if (window.Analytics && typeof window.Analytics.logVersusFunnel === 'function') window.Analytics.logVersusFunnel('expired', current.mode);
       cleanup();
     }
@@ -756,6 +761,7 @@ window.VS = (() => {
   function cleanup() {
     if (_channel) { _channel.unsubscribe(); _channel = null; }
     clearInterval(_pollId);
+    clearTimeout(_inviteTimer); _inviteTimer = null;
     clearTimeout(_oppGoneTimer);
     _oppFinishedGameEnd = false;
     _matchId = _role = _match = null;
@@ -1247,12 +1253,12 @@ window.refreshVsSpectatorBadge = function (n) {
     const row = document.createElement('div');
     row.dataset.friendId = f.id;
     row.innerHTML =
-      `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${f.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
+      `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${escHtml(f.avatar || 'images/profilepic/ppdefault.png')}" draggable="false" oncontextmenu="return false"></div>` +
       `<div class="versus-friend-info">` +
-        `<span class="versus-friend-name">${f.name}</span>` +
+        `<span class="versus-friend-name">${escHtml(f.name)}</span>` +
         `<span class="versus-friend-status${playing ? ' playing' : ''}"><span class="versus-friend-dot${playing ? ' playing' : ''}"></span>${statusTxt}</span>` +
       `</div>` +
-      `<button class="versus-challenge-btn${playing ? ' disabled' : ''}" ${playing ? 'disabled' : ''} data-id="${f.id}" data-name="${f.name}" data-avatar="${f.avatar || ''}">${playing ? T('social.playing', 'Jugando') : T('versus.challenge', 'Retar')}</button>`;
+      `<button class="versus-challenge-btn${playing ? ' disabled' : ''}" ${playing ? 'disabled' : ''} data-id="${escHtml(f.id)}" data-name="${escHtml(f.name)}" data-avatar="${escHtml(f.avatar || '')}">${playing ? T('social.playing', 'Jugando') : T('versus.challenge', 'Retar')}</button>`;
     row.querySelector('.versus-challenge-btn').addEventListener('click', function () {
       if (this.disabled) return;
       if (typeof sfxCheck !== 'undefined') { sfxCheck.currentTime = 0; sfxPlay(sfxCheck); }
@@ -2550,8 +2556,8 @@ window.refreshVsSpectatorBadge = function (n) {
       // wedge itself (clear of the center hub logo AND the outer rim),
       // instead of sitting low/close to the hub.
       seat.style.transform = `rotate(${i * GQ_ROULETTE_SEAT_DEG}deg) translateY(-22cqmin)`;
-      seat.innerHTML = `<img src="${isMe ? myAvatar : oppAvatar}" alt="" draggable="false" oncontextmenu="return false">`
-        + `<span class="gq-roulette-seat-name">${isMe ? myName : oppName}</span>`;
+      seat.innerHTML = `<img src="${escHtml(isMe ? myAvatar : oppAvatar)}" alt="" draggable="false" oncontextmenu="return false">`
+        + `<span class="gq-roulette-seat-name">${escHtml(isMe ? myName : oppName)}</span>`;
       seatsEl.appendChild(seat);
     }
     // Pick any seat whose owner matches the real winner (which exact one of

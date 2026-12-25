@@ -250,9 +250,20 @@ window.LB = (() => {
     }
   }
 
+  let _subGen = 0; // bumped by every _subscribe()/cleanup()/releaseChannel()
   async function _subscribe() {
-    if (_channel) { try { await window.sb.removeChannel(_channel); } catch (e) {} _channel = null; }
-    await _purgeStaleChannel(_lobbyId);
+    const lid = _lobbyId;
+    if (!lid) return;
+    // Both awaits below yield: meanwhile the player may leave the room (it used
+    // to open a 'lobby-null' channel) or another _subscribe() may start. Only
+    // the newest call, for the room still open, goes on to create the channel.
+    const gen = ++_subGen;
+    const old = _channel;
+    _channel = null;
+    if (old) { try { await window.sb.removeChannel(old); } catch (e) {} }
+    if (gen !== _subGen) return;
+    await _purgeStaleChannel(lid);
+    if (gen !== _subGen || _lobbyId !== lid) return;
     // Subscribe to the public channel to be able to emit update signals to viewers
     if (_publicSignalCh) { try { _publicSignalCh.unsubscribe(); } catch(e) {} }
     // Different name from 'public-lobbies-watch' so it doesn't interfere with the viewer's _publicChannel
@@ -260,7 +271,6 @@ window.LB = (() => {
       .subscribe((status) => { if (status === 'SUBSCRIBED') _publicSignalChReady = true; });
     _publicSignalChReady = false;
     _resubTime = Date.now();
-    const lid = _lobbyId;
     const uid = _myId();
     _channel = window.sb.channel('lobby-' + lid, { config: { broadcast: { self: true }, presence: { key: uid || 'anon' } } })
       // See the long comment in markExpectedLeave — must be registered BEFORE
@@ -979,6 +989,7 @@ window.LB = (() => {
   }
 
   function cleanup() {
+    _subGen++; // cancels a _subscribe() still in flight
     window._lobbyCountingDown = false;
     if (_memberProfilesChannel) { try { window.sb.removeChannel(_memberProfilesChannel); } catch (e) {} _memberProfilesChannel = null; }
     if (_channel) { try { window.sb.removeChannel(_channel); } catch (e) {} _channel = null; }
@@ -1000,6 +1011,7 @@ window.LB = (() => {
   // client (same reason as VS.releaseChannel in vs.js, 1v1). The existing
   // resubscribeChannel() is the counterpart to restore the connection on return.
   async function releaseChannel() {
+    _subGen++; // cancels a _subscribe() still in flight
     if (_channel) {
       const ch = _channel;
       _channel = null;
@@ -1129,12 +1141,12 @@ window.Lobby = (() => {
       + (window.CUSTOMIZE_CELL_LIGHT_TEXT?.has(m.cellCode) ? ' cell-light-text' : '');
     row.dataset.memberId = m.id;
     row.innerHTML =
-      `<div class="lobby-member-avatar-wrap"><img class="lobby-member-avatar" src="${m.avatar}" draggable="false" oncontextmenu="return false"></div>` +
-      `<span class="lobby-member-name">${m.name}${m.id === myId ? ' (' + T('lobby.you', 'tú') + ')' : ''}</span>` +
+      `<div class="lobby-member-avatar-wrap"><img class="lobby-member-avatar" src="${escHtml(m.avatar)}" draggable="false" oncontextmenu="return false"></div>` +
+      `<span class="lobby-member-name">${escHtml(m.name)}${m.id === myId ? ' (' + T('lobby.you', 'tú') + ')' : ''}</span>` +
       (m.isHost    ? `<span class="lobby-member-badge">${T('lobby.host', 'HOST')}</span>` : '') +
       (m.is_playing ? `<span class="lobby-member-playing-badge">${T('social.playing', 'Jugando')}</span>` : '') +
-      ((host && !m.isHost) ? `<button class="lobby-host-btn" data-id="${m.id}" title="${T('lobby.makeHost', 'Hacer host')}">👑</button>` : '') +
-      ((host && !m.isHost) ? `<button class="lobby-kick-btn" data-id="${m.id}" title="${T('lobby.kick', 'Expulsar')}">✕</button>` : '');
+      ((host && !m.isHost) ? `<button class="lobby-host-btn" data-id="${escHtml(m.id)}" title="${T('lobby.makeHost', 'Hacer host')}">👑</button>` : '') +
+      ((host && !m.isHost) ? `<button class="lobby-kick-btn" data-id="${escHtml(m.id)}" title="${T('lobby.kick', 'Expulsar')}">✕</button>` : '');
     // Each member's real frame (pfp ring) + real background cell of the row.
     // applyCellForStatus (not applyCell) so it blinks with the -green
     // variant while is_playing, same as in the "Challenge"/invite panel.
@@ -1564,12 +1576,12 @@ window.Lobby = (() => {
       row.innerHTML =
         `<div class="versus-friend-info">` +
           `<div class="public-room-name-row">` +
-            `<span class="versus-friend-name">${displayName}</span>` +
+            `<span class="versus-friend-name">${escHtml(displayName)}</span>` +
             `<div class="public-room-mode-icons">${modeIconsHtml}</div>` +
           `</div>` +
           `<span class="versus-friend-status">${r.count}/${r.max} ${T('lobby.players', 'jugadores')}</span>` +
         `</div>` +
-        `<button class="versus-challenge-btn${isMine ? ' joined' : ''}" data-id="${r.id}"${isMine ? ' disabled' : ''}>${isMine ? T('lobby.joined', 'Unido') : T('lobby.join', 'Unirse')}</button>`;
+        `<button class="versus-challenge-btn${isMine ? ' joined' : ''}" data-id="${escHtml(r.id)}"${isMine ? ' disabled' : ''}>${isMine ? T('lobby.joined', 'Unido') : T('lobby.join', 'Unirse')}</button>`;
       frag.appendChild(row);
     });
 
@@ -1625,12 +1637,12 @@ window.Lobby = (() => {
     // that pseudo-element's own stacking instead of just sitting cleanly on
     // top of it (the reported "the loaded check is behind the frame").
     list.innerHTML = members.map(m => {
-      const row = `<div class="lobby-sync-row" data-member-id="${m.id}">`
+      const row = `<div class="lobby-sync-row" data-member-id="${escHtml(m.id)}">`
         + `<div class="lobby-sync-slot not-ready">`
-        + `<div class="lobby-sync-avatar-wrap"><img class="lobby-sync-avatar" src="${m.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>`
+        + `<div class="lobby-sync-avatar-wrap"><img class="lobby-sync-avatar" src="${escHtml(m.avatar || 'images/profilepic/ppdefault.png')}" draggable="false" oncontextmenu="return false"></div>`
         + `<div class="lobby-sync-spinner"></div><div class="lobby-sync-check">✓</div>`
         + `</div>`
-        + `<span class="lobby-sync-name">${m.name || '?'}</span>`
+        + `<span class="lobby-sync-name">${escHtml(m.name || '?')}</span>`
         + `</div>`;
       return row;
     }).join('');
@@ -2174,8 +2186,8 @@ window.Lobby = (() => {
         row.className = 'lobby-result-row' + (m.id === myId ? ' is-me' : '');
         row.innerHTML =
           `<span class="lobby-result-pos">${medals[i] || (i + 1)}</span>` +
-          `<div class="lobby-result-avatar-wrap"><img class="lobby-result-avatar" src="${m.avatar}" draggable="false" oncontextmenu="return false"></div>` +
-          `<span class="lobby-result-name">${m.name}${m.id === myId ? ' (' + T('lobby.you', 'tú') + ')' : ''}</span>` +
+          `<div class="lobby-result-avatar-wrap"><img class="lobby-result-avatar" src="${escHtml(m.avatar)}" draggable="false" oncontextmenu="return false"></div>` +
+          `<span class="lobby-result-name">${escHtml(m.name)}${m.id === myId ? ' (' + T('lobby.you', 'tú') + ')' : ''}</span>` +
           `<span class="lobby-result-score">${(m.score || 0).toLocaleString()}</span>`;
         // Each member's real frame — this row used to always show the
         // hardcoded cream ring (same bug already fixed in
@@ -2621,8 +2633,8 @@ window.Lobby = (() => {
       row.className = 'lobby-result-row' + (m.id === myId ? ' is-me' : '') + (tiebreakLoserIds.has(m.id) ? ' is-tiebreak-loser' : '');
       row.innerHTML =
         `<span class="lobby-result-pos">${medals[i] || (i + 1)}</span>` +
-        `<div class="lobby-result-avatar-wrap"><img class="lobby-result-avatar" src="${m.avatar}" draggable="false" oncontextmenu="return false"></div>` +
-        `<span class="lobby-result-name">${m.name}${m.id === myId ? ' (' + T('lobby.you', 'tú') + ')' : ''}</span>` +
+        `<div class="lobby-result-avatar-wrap"><img class="lobby-result-avatar" src="${escHtml(m.avatar)}" draggable="false" oncontextmenu="return false"></div>` +
+        `<span class="lobby-result-name">${escHtml(m.name)}${m.id === myId ? ' (' + T('lobby.you', 'tú') + ')' : ''}</span>` +
         `<span class="lobby-result-score">${(m.score || 0).toLocaleString()}</span>`;
       window.CustomizeAssets?.applyFrame(row.querySelector('.lobby-result-avatar-wrap'), m.frameCode || '0001');
       list.appendChild(row);
@@ -2860,7 +2872,7 @@ window.Lobby = (() => {
   function _modeIconsHtml(modes, cls = '') {
     return modes.map(m => {
       const name = (_MODE_NAMES[m] || (() => m))();
-      return `<span class="lobby-mode-icon-wrap" data-tip="${name}"><img ${cls ? `class="${cls}"` : ''} src="${_MODE_ICONS[m] || 'images/game1.png'}" alt="${m}"></span>`;
+      return `<span class="lobby-mode-icon-wrap" data-tip="${escHtml(name)}"><img ${cls ? `class="${cls}"` : ''} src="${_MODE_ICONS[m] || 'images/game1.png'}" alt="${escHtml(m)}"></span>`;
     }).join('');
   }
 
@@ -2960,8 +2972,8 @@ window.Lobby = (() => {
       item.innerHTML =
         `<span class="lobby-mode-drag-handle">⠿</span>` +
         `<span class="lobby-mode-order-num">${idx + 1}</span>` +
-        `<img src="${_MODE_ICONS[mode] || 'images/game1.png'}" alt="${mode}">` +
-        `<span class="lobby-mode-order-name">${(_MODE_NAMES[mode] || (() => mode))()}</span>`;
+        `<img src="${_MODE_ICONS[mode] || 'images/game1.png'}" alt="${escHtml(mode)}">` +
+        `<span class="lobby-mode-order-name">${escHtml((_MODE_NAMES[mode] || (() => mode))())}</span>`;
       list.appendChild(item);
     });
   }
@@ -3363,10 +3375,10 @@ window.Lobby = (() => {
         + (window.CUSTOMIZE_CELL_LIGHT_TEXT?.has(f.cellCode) ? ' cell-light-text' : '');
       const btnHtml = inRoom
         ? `<button class="versus-challenge-btn disabled" disabled>${T('lobby.inRoom', 'En la sala')}</button>`
-        : `<button class="versus-challenge-btn" data-id="${f.id}" data-name="${f.name}">${T('lobby.invite', '+ Invitar')}</button>`;
+        : `<button class="versus-challenge-btn" data-id="${escHtml(f.id)}" data-name="${escHtml(f.name)}">${T('lobby.invite', '+ Invitar')}</button>`;
       row.innerHTML =
-        `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${f.avatar || 'images/profilepic/ppdefault.png'}" draggable="false" oncontextmenu="return false"></div>` +
-        `<div class="versus-friend-info"><span class="versus-friend-name">${f.name}</span>` +
+        `<div class="versus-friend-avatar-wrap"><img class="versus-friend-avatar" src="${escHtml(f.avatar || 'images/profilepic/ppdefault.png')}" draggable="false" oncontextmenu="return false"></div>` +
+        `<div class="versus-friend-info"><span class="versus-friend-name">${escHtml(f.name)}</span>` +
         `<span class="versus-friend-status${playing ? ' playing' : ''}"><span class="versus-friend-dot${playing ? ' playing' : ''}"></span>${statusTxt}</span></div>` +
         btnHtml;
       // Real frame (pfp ring) + real background cell — this row used to
@@ -3562,15 +3574,15 @@ window.Lobby = (() => {
       const row = document.createElement('div');
       row.className = 'versus-notif-item';
       row.innerHTML =
-        `<img class="versus-notif-avatar" src="${item.fromAvatar || 'images/profilepic/ppdefault.png'}" onerror="this.src='images/profilepic/ppdefault.png'">` +
+        `<img class="versus-notif-avatar" src="${escHtml(item.fromAvatar || 'images/profilepic/ppdefault.png')}" onerror="this.src='images/profilepic/ppdefault.png'">` +
         `<div class="versus-notif-info">` +
-          `<span class="versus-notif-name">${item.fromName || '?'}</span>` +
+          `<span class="versus-notif-name">${escHtml(item.fromName || '?')}</span>` +
           `<span class="versus-notif-type">${typeLabel}</span>` +
           `<span class="versus-notif-time">${_timeAgo(item.ts)}</span>` +
         `</div>` +
         `<div class="versus-notif-btns">` +
-          `<button class="versus-notif-btn accept" data-id="${item.id}">✓</button>` +
-          `<button class="versus-notif-btn decline" data-id="${item.id}">✗</button>` +
+          `<button class="versus-notif-btn accept" data-id="${escHtml(item.id)}">✓</button>` +
+          `<button class="versus-notif-btn decline" data-id="${escHtml(item.id)}">✗</button>` +
         `</div>`;
       list.appendChild(row);
     });
