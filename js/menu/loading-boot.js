@@ -94,12 +94,28 @@
     });
   }
 
+  // The bar must never depend on a single file: a request that hangs (neither
+  // loads nor fails) counts as done after this time. It keeps downloading in the
+  // background and is used normally if it arrives later.
+  const FILE_TIMEOUT_MS = 15000;
+  // Nothing really arrived for this long → open the menu anyway. Slow
+  // connections that do make progress are never cut.
+  const STALL_LIMIT_MS = 20000;
+  let lastProgressAt = Date.now();
+  function withTimeout(promise) {
+    return new Promise(resolve => {
+      const timer = setTimeout(resolve, FILE_TIMEOUT_MS);
+      const settled = () => { clearTimeout(timer); lastProgressAt = Date.now(); resolve(); };
+      promise.then(settled, settled);
+    });
+  }
+
   function runPool(items, worker, concurrency, onEach) {
     let i = 0;
     const next = () => {
       if (i >= items.length) return Promise.resolve();
       const item = items[i++];
-      return worker(item).then(() => { onEach(); return next(); });
+      return withTimeout(worker(item)).then(() => { onEach(); return next(); });
     };
     const runners = [];
     for (let k = 0; k < Math.min(concurrency, items.length); k++) runners.push(next());
@@ -114,6 +130,7 @@
   window.__loadingReady = false;
 
   function tick() {
+    if (window.__loadingReady) return; // already opened, late file
     done++;
     const pct = Math.min(100, Math.round(done / total * 100));
     barFill.style.width = pct + '%';
@@ -211,10 +228,28 @@
   runPool(audioList, src => fetch(src).then(r => r.arrayBuffer()).catch(() => {}), audioConcurrency, tick);
   runPool(effectiveVideoList, src => fetch(src).then(r => r.blob()).catch(() => {}), 3, tick);
 
-  Promise.resolve(document.fonts.ready).then(tick, tick);
-  (document.readyState === 'complete')
-    ? tick()
-    : window.addEventListener('load', tick, { once: true });
+  withTimeout(Promise.resolve(document.fonts.ready)).then(tick);
+  // The page's own images. Not window 'load': that one also waits for the ads
+  // and analytics scripts, so a slow Google delayed the whole game.
+  const domReady = new Promise(resolve => {
+    if (document.readyState !== 'loading') resolve();
+    else document.addEventListener('DOMContentLoaded', resolve, { once: true });
+  });
+  domReady.then(() => withTimeout(Promise.all(
+    [...document.images].filter(img => !img.complete && img.loading !== 'lazy').map(img => new Promise(resolve => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+    }))
+  ))).then(tick);
+
+  const stallWatch = setInterval(() => {
+    if (!window.__loadingReady && Date.now() - lastProgressAt > STALL_LIMIT_MS) {
+      console.warn('[loading] stalled at ' + done + '/' + total + ', opening the menu anyway');
+      done = total - 1;
+      tick();
+    }
+    if (window.__loadingReady) clearInterval(stallWatch);
+  }, 1000);
 
 })();
 

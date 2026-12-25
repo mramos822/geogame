@@ -26,6 +26,7 @@ const known = new Set([...Object.getOwnPropertyNames(globalThis), ...(
 const sources = [];
 for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
   const src = (m[1].match(/\bsrc="([^"]+)"/) || [])[1];
+  if (src && src.startsWith('lib/')) continue; // third-party, minified
   if (!src) {
     if (!/type="(?!text\/javascript|module)/.test(m[1])) sources.push({ name: 'index.html (inline script)', code: m[2], line: html.slice(0, m.index).split('\n').length - 1 });
   } else if (!/^(https?:)?\/\//.test(src)) {

@@ -2533,7 +2533,9 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <!-- Our own pinned copy; the CDN is only a backup if it fails to load. -->
+  <script src="lib/supabase-2.121.0.js"></script>
+  <script>window.supabase || document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"><\/script>')</script>
 
   <!-- ── Backend client + plataforma ─────────────────────────────────────── -->
   <script src="js/sb.js?v=4.0.18"></script>

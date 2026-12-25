@@ -83,15 +83,14 @@
   // started solo after the timeout while this client stayed frozen (the
   // reported "one gets frozen and the other loads fine").
   //
-  // Each attempt has its own timeout, and we try SEVERAL CDNs in turn:
-  // jsdelivr routes poorly to parts of Latin America (reported: GloboReto
-  // stuck loading for a player in Peru — three.js never arrived), Cloudflare
-  // (cdnjs) has much better regional coverage, unpkg is a last resort. First
-  // one that lands wins.
+  // Each attempt has its own timeout. Our own copy goes first: if the game
+  // loaded, this server is reachable. The CDNs are only a backup (jsdelivr
+  // routes poorly to parts of Latin America: GloboReto stuck loading for a
+  // player in Peru; cdnjs has much better regional coverage).
   const THREE_SRCS = [
+    'lib/three-0.160.0.min.js',
     'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js',
     'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js',
-    'https://unpkg.com/three@0.160.0/build/three.min.js',
   ];
   const THREE_ATTEMPT_TIMEOUT_MS = 9000;
   function _loadThreeAttempt(src) {
@@ -122,15 +121,21 @@
       document.head.appendChild(s);
     });
   }
+  let _threeLoading = null; // shared by everyone who asks while it downloads
   function loadThree() {
     if (window.THREE) { THREE = window.THREE; return Promise.resolve(); }
-    // Chain the CDNs: each .catch tries the next source. The seed rejection is
+    if (_threeLoading) return _threeLoading;
+    // Chain the sources: each .catch tries the next source. The seed rejection is
     // caught synchronously by the first link, so it never surfaces as an
     // unhandled rejection.
-    return THREE_SRCS.reduce(
+    _threeLoading = THREE_SRCS.reduce(
       (p, src) => p.catch(() => _loadThreeAttempt(src)),
-      Promise.reject(new Error('three.js: starting CDN chain'))
+      Promise.reject(new Error('three.js: starting source chain'))
     );
+    // Forget it once settled, so a failure can be retried.
+    const forget = () => { _threeLoading = null; };
+    _threeLoading.then(forget, forget);
+    return _threeLoading;
   }
 
   // Caribbean micro-territories too obscure/impossible to guess blind (nobody
