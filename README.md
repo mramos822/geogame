@@ -63,24 +63,26 @@ Famous monuments and world wonders flash on screen. Identify the landmark and it
 
 ```
 /
-├── index.html          # Landing page (mygeochallenge.com)
-├── play.html           # The game
-├── privacy.html        # Privacy policy
-├── ads.txt             # AdSense verification
-├── css/
-│   └── style.css
+├── index.html              # Landing page (mygeochallenge.com)
+├── play/index.html         # The game
+├── learn/, how-to-play/    # Content pages
+├── stats/                  # Private admin dashboard
+├── css/style.css
 ├── js/
-│   ├── game.js         # Mode 1 — Suitcase Shuffle (flags)
-│   ├── shapes.js       # Mode 2 — Map Mayhem
-│   ├── cities.js       # Mode 3 — City Blitz
-│   ├── monuments.js    # Mode 4 — Landmark Loco
-│   ├── i18n.js         # EN/ES translations
-│   ├── friends.js      # Social / friends data layer
-│   └── ...
-└── images/
-    ├── flags/
-    ├── bg/
-    └── characters/
+│   ├── sb.js               # Supabase client, auth, profile data
+│   ├── flags.js            # Mode 1 — Suitcase Shuffle
+│   ├── shapes.js           # Mode 2 — Map Mayhem
+│   ├── modes/mapgame-*.js  # Modes 3 and 4 — City Blitz, Landmark Loco
+│   ├── globequiz.js        # GlobeQuiz (daily 3D globe, solo and versus)
+│   ├── vs.js               # 1v1 versus
+│   ├── lobby.js            # Group rooms (up to 10 players)
+│   ├── spectate.js         # Live spectating
+│   ├── i18n.js             # EN/ES translations
+│   └── core/, menu/, profile/, social/
+├── supabase/
+│   ├── functions/          # Edge Functions (Deno)
+│   └── migrations/         # Database schema changes (RLS, RPCs)
+└── images/, sfx/, fonts/
 ```
 
 ---
