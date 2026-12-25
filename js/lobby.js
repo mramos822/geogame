@@ -2057,7 +2057,7 @@ window.Lobby = (() => {
       _revealTimer = null;
       try {
         if (isFinal) _presentFinalResult(); else _presentIntermediateResult();
-      } catch (e) {}
+      } catch (e) { console.error('[LB] presenting the result failed:', e); }
     }, delay);
   }
   // Called when ANOTHER client's revealAt arrives (via LB.onReveal or
@@ -2289,6 +2289,12 @@ window.Lobby = (() => {
         window.Analytics.logVersusJoin((_lobbyModes && _lobbyModes[0]) || null, 'group');
       }
     } catch (e) {}
+    // Identify this match BEFORE the reset below wipes the seed and the modes:
+    // _recordGroupMatch needs them after the table is on screen.
+    const lobbyId = window.LB.getId();
+    const match = (lobbyId && _baseSeed != null)
+      ? { key: 'grp:' + lobbyId + ':' + _baseSeed, modes: _lobbyModes.join('+') || null }
+      : null;
     // Reset multi-mode state for the next match
     _currentModeIdx = 0; _lobbyModes = []; _baseSeed = null; _modeAccScore = 0;
     try {
@@ -2305,6 +2311,24 @@ window.Lobby = (() => {
     }));
     members.sort((a, b) => b.score - a.score);
     _showLobbyResult(members);
+    // Always AFTER the table: a failure saving the match must never hide it.
+    try { _recordGroupMatch(members, match); } catch (e) { console.error('[LB] recording the group match failed:', e); }
+  }
+
+  // Coins/XP for this group match (server caps at 10 versus grants/day) + my
+  // own row in the permanent match history (versus_matches). `match.key` ties
+  // together every member's row of THIS match: a lobby can play many, each
+  // with its own seed, so the lobby id alone isn't enough.
+  let _recordedMatchKey = null; // a match is only ever recorded once per client
+  function _recordGroupMatch(members, match) {
+    const myIdx = members.findIndex(m => m.id === window._sbUserId);
+    if (!match || myIdx < 0) {
+      console.warn('[LB] group match not recorded: missing', match ? 'my own row' : 'lobby id or seed');
+      return;
+    }
+    if (_recordedMatchKey === match.key) return;
+    _recordedMatchKey = match.key;
+    window.sbRecordVersusMatch(match.key, 'group', match.modes, members[myIdx].score || 0, myIdx === 0);
   }
 
   window._lobbyHandleGameEnd = function(myFinalScore) {
@@ -2588,7 +2612,7 @@ window.Lobby = (() => {
     // of them needing their own copy of globequiz.js's private tiebreak
     // state.
     const tiebreakLosers = window._gqTurnsTiebreakLosers ? Array.from(window._gqTurnsTiebreakLosers) : null;
-    window.LB.sendPostgame({ kind: 'final', members, tiebreakLosers });
+    try { window.LB.sendPostgame({ kind: 'final', members, tiebreakLosers }); } catch (e) { console.error('[LB] sendPostgame failed:', e); }
     const myId   = window._sbUserId;
     const screen = document.getElementById('lobby-result-screen');
     const list   = document.getElementById('lobby-result-list');
@@ -2600,16 +2624,6 @@ window.Lobby = (() => {
         ? T('vs.result.win', '¡GANASTE!')
         : T('lobby.placed', 'Quedaste #{n}').replace('{n}', myRank);
       title.className = 'vs-result-title ' + (myRank === 1 ? 'win' : 'lose');
-    }
-    // Coins/XP for this group match (server caps at 10 versus grants/day) +
-    // my own row in the permanent match history (versus_matches /
-    // record_versus_result) — rank 1 = winner. _presentFinalResult's
-    // _resultPresented guard means this runs once per match. match_key ties
-    // together every member's row of THIS round: a lobby can play many
-    // rounds, each with its own seed, so lobby_id alone isn't enough.
-    if (myRank >= 1 && window._sbUserId && typeof window.sbRecordVersusMatch === 'function' && _lobbyId && _baseSeed != null) {
-      const myScore = (members.find(m => m.id === myId) || {}).score || 0;
-      window.sbRecordVersusMatch('grp:' + _lobbyId + ':' + _baseSeed, 'group', _lobbyModes.join('+') || null, myScore, myRank === 1);
     }
     const medals = ['🥇', '🥈', '🥉'];
     const tiebreakLoserIds = new Set(tiebreakLosers || (window._gqTurnsTiebreakLosers ? Array.from(window._gqTurnsTiebreakLosers) : []));

@@ -603,7 +603,7 @@ window.sbRecordVersusMatch = async function(matchKey, kind, mode, score, won) {
     });
     if (error) throw error;
     return data || null;
-  } catch (e) { return null; }
+  } catch (e) { console.error('[sb] record_versus_result failed:', e); return null; }
 };
 
 // ── FRIENDS ─────────────────────────────────────────────────────────────────
