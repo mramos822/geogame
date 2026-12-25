@@ -1650,6 +1650,11 @@ const CHANGELOG = [
     'Muchas menos consultas al servidor: la de amigos solo se repite cada 5 segundos si la conexión en vivo está cortada o el panel está abierto.',
     'Salas: ya no se vuelve a pedir la lista de jugadores con cada puntaje ni por cambios en otras salas, y quien entra durante un corte aparece al reconectar.',
   ]],
+  ['4.0.21','2026-12-25',119,[
+    'Carga: un archivo que no responde ya no deja la barra trabada; el menú se abre igual y lo que falte se carga después.',
+    'Carga: el juego ya no espera a los anuncios para mostrar el menú.',
+    'Cuentas, multijugador y GloboReto ya no dependen de servidores externos: las librerías están en el propio sitio con versión fija.',
+  ]],
 ];
 function renderChangelog(){
   const el = $('changelog-list');
