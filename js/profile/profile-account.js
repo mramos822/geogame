@@ -615,7 +615,7 @@
     window.sbStopTop1Watch?.();
     localStorage.removeItem('_sbSessionToken');
     if (_friendRealtimeChannel)  { window.sb.removeChannel(_friendRealtimeChannel);  _friendRealtimeChannel = null; }
-    if (_friendshipsChannel)     { window.sb.removeChannel(_friendshipsChannel);     _friendshipsChannel = null; }
+    if (_friendshipsChannel)     { window.sb.removeChannel(_friendshipsChannel);     _friendshipsChannel = null; _friendshipsLive = false; }
     await window.sbLogout?.();
     window._accountLoggedIn = false;
     window._sbUserId = null;

@@ -13,6 +13,9 @@ window.LB = (() => {
   let _channel  = null;
   let _members  = [];     // [{id, name, avatar, score, isHost, is_playing}]
   let _memberProfilesChannel = null;
+  let _memberProfilesKey = '';     // room + member ids that channel is watching
+  let _memberProfilesSeq = 0;
+  let _membersFetchTimer = null;
   let _publicSignalCh = null;      // channel to SEND update signals to public-panel viewers (host)
   let _publicSignalChReady = false; // true when the channel is in the SUBSCRIBED state
 
@@ -166,11 +169,19 @@ window.LB = (() => {
     return (Date.now() - new Date(p.last_active)) / 1000 < 120;
   }
 
+  // Joins the refetches caused by events that arrive almost together.
+  function _scheduleFetchMembers() {
+    clearTimeout(_membersFetchTimer);
+    _membersFetchTimer = setTimeout(_fetchMembers, 150);
+  }
+
   async function _fetchMembers() {
     if (!_lobbyId) return;
+    const lid = _lobbyId;
     const { data, error } = await window.sb.from('lobby_members')
       .select('user_id, score, joined_at, p:user_id(username, avatar_url, is_playing, last_active, frame_code, card_code, cell_code)')
       .eq('lobby_id', _lobbyId).order('joined_at');
+    if (lid !== _lobbyId) return; // left or switched rooms while waiting
     if (error) { console.warn('[LB] fetchMembers:', error.message); return; }
     _members = (data || []).map(m => ({
       id:        m.user_id,
@@ -204,14 +215,19 @@ window.LB = (() => {
   }
 
   function _subscribeToMemberProfiles() {
+    const ids = _members.map(m => m.id).filter(Boolean);
+    const key = _lobbyId + ':' + [...ids].sort().join(',');
+    if (_memberProfilesChannel && key === _memberProfilesKey) return; // same people
+    _memberProfilesKey = key;
     if (_memberProfilesChannel) {
       try { window.sb.removeChannel(_memberProfilesChannel); } catch (e) {}
       _memberProfilesChannel = null;
     }
-    const ids = _members.map(m => m.id).filter(Boolean);
     if (!ids.length || !_lobbyId) return;
     _memberProfilesChannel = window.sb
-      .channel('lobby-profiles-' + _lobbyId)
+      // Unique name: reusing it before the old one finishes closing returns the
+      // old, already subscribed channel.
+      .channel('lobby-profiles-' + _lobbyId + '-' + (++_memberProfilesSeq))
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'profiles',
         filter: `id=in.(${ids.join(',')})`,
@@ -351,11 +367,19 @@ window.LB = (() => {
       // client (host included) waits for THAT before actually launching.
       .on('broadcast', { event: 'lready' },    ({ payload }) => { if (payload && _onReadyMember) _onReadyMember(payload.uid); })
       .on('broadcast', { event: 'llaunchgo' }, () => { if (_onLaunchGo) _onLaunchGo(); })
-      // Any member change (join/leave/score) → re-query the room. _fetchMembers
-      // detects if I was kicked (no longer in the list). We don't filter by
-      // lobby_id on the client because the DELETE payload doesn't always carry the columns.
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lobby_members' }, () => {
-        _fetchMembers();
+      // Someone joined/left → re-query the room (_fetchMembers detects if I was
+      // kicked). This event arrives for EVERY room, so other rooms are skipped;
+      // if the payload doesn't say which room it is, re-query to be safe.
+      // A score/live_state update already carries its data: no query needed.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lobby_members' }, (payload) => {
+        const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+        if (row && row.lobby_id && row.lobby_id !== lid) return;
+        const m = payload.eventType === 'UPDATE' && row && _members.find(x => x.id === row.user_id);
+        if (!m) { _scheduleFetchMembers(); return; }
+        if (typeof row.score === 'number' && row.score !== m.score) {
+          m.score = row.score;
+          if (_onMembers) _onMembers(_members);
+        }
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'lobbies',
         filter: 'id=eq.' + lid }, payload => {
@@ -371,7 +395,7 @@ window.LB = (() => {
         // Only launch the game if the seed changed (a host_id change must not relaunch)
         if (payload.new.status === 'active' && _onStart && payload.new.seed !== _seed) { _seed = payload.new.seed; _onStart(payload.new); }
         else if (payload.new.status === 'closed' && _onClosed) { const cb = _onClosed; cleanup(); cb('closed'); }
-        else { _fetchMembers(); } // host (or another field) changed → re-render with the new host
+        else { _scheduleFetchMembers(); } // host (or another field) changed → re-render with the new host
       })
       // Presence: if someone refreshes or closes the tab, their presence "drops".
       // key.indexOf('spectator-')===0: an external SPECTATOR (GroupSpectate,
@@ -457,6 +481,7 @@ window.LB = (() => {
         if (status !== 'SUBSCRIBED') return;
         try { await _channel.track({ uid: uid, t: Date.now() }); } catch (e) {}
         _sendHostClockPings();
+        _scheduleFetchMembers(); // joins/leaves missed while (re)connecting
         // Give 5s for everyone connected to track presence, then purge the absent
         const snapLobbyId = _lobbyId;
         setTimeout(async () => {
@@ -980,6 +1005,7 @@ window.LB = (() => {
 
   function cleanup() {
     window._lobbyCountingDown = false;
+    clearTimeout(_membersFetchTimer);
     if (_memberProfilesChannel) { try { window.sb.removeChannel(_memberProfilesChannel); } catch (e) {} _memberProfilesChannel = null; }
     if (_channel) { try { window.sb.removeChannel(_channel); } catch (e) {} _channel = null; }
     if (_publicSignalCh) { try { window.sb.removeChannel(_publicSignalCh); } catch(e) {} _publicSignalCh = null; _publicSignalChReady = false; }
@@ -3785,7 +3811,11 @@ window.Lobby = (() => {
     // postgres_changes channel — different name from 'pub-room-signals' to avoid interference
     _publicChannel = window.sb.channel('public-lobbies-watch')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'lobbies' }, _schedulePublicRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lobby_members' }, _schedulePublicRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lobby_members' }, (msg) => {
+        // The list only shows how many people are in: score updates from
+        // ongoing matches don't change it.
+        if (msg.eventType !== 'UPDATE') _schedulePublicRefresh(msg);
+      })
       .subscribe();
     // Host signals channel: receives broadcasts when the host changes name/mode/visibility
     _publicSignalReceiveCh = window.sb.channel('pub-room-signals')

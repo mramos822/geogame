@@ -1,6 +1,7 @@
 // ============================================================================
 // social/social-realtime.js — Supabase Realtime channels for friends
-// (online/playing status, friendship changes) + backup polls (5s) + requests
+// (online/playing status, friendship changes) + backup poll (5s only while
+// disconnected or with the panel open, 30s otherwise) + requests
 // badge + live patching of social-panel rows.
 //
 // Classic <script>s sharing one global scope, loaded in order in play/index.html.
@@ -8,6 +9,8 @@
 
 let _friendRealtimeChannel = null;
 let _friendshipsChannel    = null;
+let _friendshipsLive       = false; // is that channel receiving events right now?
+let _lastFriendCheckAt     = 0;
 let _knownRequestIds       = null; // null = first load, don't show notif
 let _socialReloadTimer     = null;
 function _debouncedLoadSocial() {
@@ -190,14 +193,27 @@ function _subscribeFriendStatuses(friendIds) {
 function _subscribeFriendshipChanges(userId) {
   if (_friendshipsChannel) return; // already subscribed — don't recreate
   if (!userId) return;
-  _friendshipsChannel = window.sb
+  const ch = window.sb
     .channel('friendship-changes')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => {
       // Supabase doesn't guarantee the full payload without REPLICA IDENTITY
       // FULL, so we reload on any event from the table.
       _debouncedLoadSocial();
-    })
-    .subscribe();
+    });
+  _friendshipsChannel = ch;
+  ch.subscribe((status) => {
+    if (_friendshipsChannel !== ch) return; // late event from a channel already replaced (logout)
+    _friendshipsLive = status === 'SUBSCRIBED';
+    // Realtime doesn't replay what happened while disconnected: ask once, right
+    // now, on every (re)connection instead of waiting for the next poll.
+    if (_friendshipsLive) _checkFriendsNow();
+  });
+}
+
+function _checkFriendsNow() {
+  const panelOpen = !document.getElementById('loading-social-group')?.classList.contains('table-gone');
+  _lastFriendCheckAt = Date.now();
+  if (panelOpen) loadSocialData(false); else _checkRequestsBadge();
 }
 
 // Light badge check when the panel is closed (only counts pending).
@@ -212,7 +228,7 @@ async function _checkRequestsBadge() {
     const badge = document.getElementById('social-notif-badge');
     if (badge) badge.style.display = ids.length > 0 ? 'flex' : 'none';
     // If `friendships` Realtime is lost to latency/network (e.g. rival in
-    // Singapore), this 5s poll was the only thing noticing a new request with
+    // Singapore), the backup poll was the only thing noticing a new request with
     // the panel closed — but it only painted the badge, never the banner notif.
     // If an id appears that wasn't in _knownRequestIds, do the full load, which
     // does build the notif (_updateSocialBadge).
@@ -222,15 +238,18 @@ async function _checkRequestsBadge() {
   } catch (e) {}
 }
 
-// Poll: re-render if panel open; update badge if closed.
+// Backup poll: re-render if panel open; update badge if closed. With the panel
+// closed and Realtime connected, events arrive instantly, so this is only a
+// safety net and runs every 30s; if the connection drops it goes back to 5s.
+const FRIEND_SAFETY_POLL_MS = 30000;
 function _startSocialListPoll() {
   clearInterval(_socialListPollInterval);
   _socialListPollInterval = setInterval(() => {
     const panelOpen = !document.getElementById('loading-social-group')?.classList.contains('table-gone');
-    if (!panelOpen) { _checkRequestsBadge(); return; }
-    // Full resync every 5s: catches friendship changes Realtime missed and
-    // re-orders the list if sorting by connection.
-    loadSocialData(false);
+    if (!panelOpen && _friendshipsLive && Date.now() - _lastFriendCheckAt < FRIEND_SAFETY_POLL_MS) return;
+    // Panel open: full resync every 5s, also keeps statuses and the order by
+    // connection fresh.
+    _checkFriendsNow();
   }, 5000);
 }
 // ── RESYNC ON RETURN TO FOREGROUND ──────────────────────────────────────────
