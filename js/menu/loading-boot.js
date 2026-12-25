@@ -94,12 +94,25 @@
     });
   }
 
+  // A single hung request must never keep the PLAY button hidden: each item (and
+  // each wait below) counts as done after this long and keeps loading on its own.
+  const ITEM_TIMEOUT_MS = 15000;
+  const LOAD_EVENT_MAX_MS = 5000;  // after DOMContentLoaded
+  const TOTAL_MAX_MS = 45000;      // after DOMContentLoaded
+  function withLimit(promise, ms) {
+    return new Promise(resolve => {
+      const timer = setTimeout(resolve, ms);
+      const end = () => { clearTimeout(timer); resolve(); };
+      promise.then(end, end);
+    });
+  }
+
   function runPool(items, worker, concurrency, onEach) {
     let i = 0;
     const next = () => {
       if (i >= items.length) return Promise.resolve();
       const item = items[i++];
-      return worker(item).then(() => { onEach(); return next(); });
+      return withLimit(worker(item), ITEM_TIMEOUT_MS).then(() => { onEach(); return next(); });
     };
     const runners = [];
     for (let k = 0; k < Math.min(concurrency, items.length); k++) runners.push(next());
@@ -113,12 +126,15 @@
   let done = 0;
   window.__loadingReady = false;
 
+  let finished = false;
   function tick() {
+    if (finished) return;
     done++;
     const pct = Math.min(100, Math.round(done / total * 100));
     barFill.style.width = pct + '%';
     pctEl.textContent   = pct + '%';
     if (done >= total) {
+      finished = true;
       window.__loadingReady = true;
 
       function fireEntranceAnimations() {
@@ -211,10 +227,22 @@
   runPool(audioList, src => fetch(src).then(r => r.arrayBuffer()).catch(() => {}), audioConcurrency, tick);
   runPool(effectiveVideoList, src => fetch(src).then(r => r.blob()).catch(() => {}), 3, tick);
 
-  Promise.resolve(document.fonts.ready).then(tick, tick);
-  (document.readyState === 'complete')
-    ? tick()
-    : window.addEventListener('load', tick, { once: true });
+  withLimit(Promise.resolve(document.fonts.ready), ITEM_TIMEOUT_MS).then(tick);
+
+  // 'load' also waits for third-party scripts (ads, analytics), so it's capped.
+  // The caps start at DOMContentLoaded: by then every game script has run.
+  const domReady = new Promise(resolve => {
+    if (document.readyState === 'complete') resolve();
+    else document.addEventListener('DOMContentLoaded', resolve, { once: true });
+  });
+  const pageLoad = new Promise(resolve => {
+    if (document.readyState === 'complete') resolve();
+    else window.addEventListener('load', resolve, { once: true });
+  });
+  domReady.then(() => {
+    withLimit(pageLoad, LOAD_EVENT_MAX_MS).then(tick);
+    setTimeout(() => { if (!finished) { done = total - 1; tick(); } }, TOTAL_MAX_MS);
+  });
 
 })();
 
